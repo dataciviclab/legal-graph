@@ -51,6 +51,10 @@ jobs:
       # indice BM25: ~62M token in aggregazione, il default 2GB non basta
       DUCKDB_MEMORY_LIMIT: "4GB"
       DUCKDB_PRESERVE_INSERTION_ORDER: "false"
+      # Identità nei usage log GCS: il run legge 33 support external (~0,5 GiB
+      # per esecuzione) e senza token risulta `dcl-toolkit/<ver>`, uguale a
+      # ogni altra pipeline del Lab. Formato: DCL_CLIENT_NAME di lab-connectors.
+      DCL_CLIENT_NAME: dcl-legal-graph-pipeline/${{ github.run_id }}
     steps:
       - uses: actions/checkout@v7
 
