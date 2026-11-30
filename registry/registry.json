@@ -2,7 +2,7 @@
   "schema_version": 2,
   "repo": "legal-graph",
   "source_repo": "dataciviclab/legal-graph",
-  "updated_at": "2026-11-27",
+  "updated_at": "2026-11-30",
   "gcs": {
     "clean": "year"
   },
@@ -24,6 +24,155 @@
         "start": 1874,
         "end": 2026
       },
+      "columns": [
+        {
+          "name": "id",
+          "type": "VARCHAR",
+          "role": "dimension"
+        },
+        {
+          "name": "tipo",
+          "type": "VARCHAR",
+          "role": "dimension"
+        },
+        {
+          "name": "data",
+          "type": "VARCHAR",
+          "role": "dimension"
+        },
+        {
+          "name": "numero",
+          "type": "VARCHAR",
+          "role": "dimension"
+        },
+        {
+          "name": "title",
+          "type": "VARCHAR",
+          "role": "dimension"
+        },
+        {
+          "name": "collezione",
+          "type": "VARCHAR",
+          "role": "dimension"
+        },
+        {
+          "name": "source_filename",
+          "type": "VARCHAR",
+          "role": "dimension"
+        },
+        {
+          "name": "source",
+          "type": "VARCHAR",
+          "role": "dimension"
+        },
+        {
+          "name": "anno",
+          "type": "BIGINT",
+          "role": "dimension",
+          "semantic_type": "year"
+        },
+        {
+          "name": "length_chars",
+          "type": "BIGINT",
+          "role": "metric"
+        },
+        {
+          "name": "length_words",
+          "type": "BIGINT",
+          "role": "metric"
+        },
+        {
+          "name": "celex",
+          "type": "VARCHAR",
+          "role": "dimension"
+        },
+        {
+          "name": "codice_redazionale",
+          "type": "VARCHAR",
+          "role": "dimension"
+        },
+        {
+          "name": "stato",
+          "type": "VARCHAR",
+          "role": "dimension",
+          "semantic_type": "country_code"
+        },
+        {
+          "name": "materia",
+          "type": "VARCHAR",
+          "role": "dimension"
+        },
+        {
+          "name": "qualita_score",
+          "type": "BIGINT",
+          "role": "metric"
+        },
+        {
+          "name": "sunsetting_score",
+          "type": "BIGINT",
+          "role": "metric"
+        },
+        {
+          "name": "eiv",
+          "type": "VARCHAR",
+          "role": "dimension"
+        },
+        {
+          "name": "vigenza_fonte",
+          "type": "VARCHAR",
+          "role": "dimension"
+        },
+        {
+          "name": "assertion_type",
+          "type": "VARCHAR",
+          "role": "dimension"
+        },
+        {
+          "name": "method",
+          "type": "VARCHAR",
+          "role": "dimension"
+        },
+        {
+          "name": "evidence_kind",
+          "type": "VARCHAR",
+          "role": "dimension"
+        },
+        {
+          "name": "evidence_locator",
+          "type": "VARCHAR",
+          "role": "dimension"
+        },
+        {
+          "name": "conf_identity",
+          "type": "VARCHAR",
+          "role": "dimension"
+        },
+        {
+          "name": "conf_extraction",
+          "type": "VARCHAR",
+          "role": "dimension"
+        },
+        {
+          "name": "conf_semantic",
+          "type": "VARCHAR",
+          "role": "dimension"
+        },
+        {
+          "name": "conf_temporal",
+          "type": "VARCHAR",
+          "role": "dimension"
+        },
+        {
+          "name": "review_status",
+          "type": "VARCHAR",
+          "role": "dimension"
+        },
+        {
+          "name": "snapshot_id",
+          "type": "VARCHAR",
+          "role": "dimension"
+        }
+      ],
       "mart_refs": [
         "legal_graph__mart_legal_nodes",
         "legal_graph__mart_legal_edges",
@@ -37,7 +186,7 @@
         "legal_graph__mart_legal_emend_leg"
       ],
       "last_run": {
-        "at": "2026-11-27T22:36:40.846774+00:00",
+        "at": "2026-11-30T18:51:30.008504+00:00",
         "year": 2026,
         "status": "SUCCESS"
       }
@@ -60,11 +209,28 @@
         "start": 1874,
         "end": 2026
       },
+      "columns": [
+        {
+          "name": "id",
+          "type": "VARCHAR",
+          "role": "dimension"
+        },
+        {
+          "name": "term",
+          "type": "VARCHAR",
+          "role": "dimension"
+        },
+        {
+          "name": "weight",
+          "type": "DOUBLE",
+          "role": "metric"
+        }
+      ],
       "mart_refs": [
         "legal_index__mart_legal_search_terms"
       ],
       "last_run": {
-        "at": "2026-11-27T22:38:41.466163+00:00",
+        "at": "2026-11-30T18:54:21.321312+00:00",
         "year": 2026,
         "status": "SUCCESS"
       }
@@ -87,12 +253,44 @@
         "start": 1948,
         "end": 2026
       },
+      "columns": [
+        {
+          "name": "id",
+          "type": "VARCHAR",
+          "role": "dimension"
+        },
+        {
+          "name": "kind",
+          "type": "VARCHAR",
+          "role": "dimension"
+        },
+        {
+          "name": "title",
+          "type": "VARCHAR",
+          "role": "dimension"
+        },
+        {
+          "name": "testo",
+          "type": "VARCHAR",
+          "role": "dimension"
+        },
+        {
+          "name": "dispositivo",
+          "type": "VARCHAR",
+          "role": "dimension"
+        },
+        {
+          "name": "ecli",
+          "type": "VARCHAR",
+          "role": "dimension"
+        }
+      ],
       "mart_refs": [
         "legal_texts__mart_legal_texts",
         "legal_texts__mart_legal_massime"
       ],
       "last_run": {
-        "at": "2026-11-27T22:38:31.075358+00:00",
+        "at": "2026-11-30T18:54:05.972593+00:00",
         "year": 2026,
         "status": "SUCCESS"
       }
