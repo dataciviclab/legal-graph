@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 import duckdb
 import pytest
 
+from legal_graph import freshness
 from legal_graph.freshness import SOGLIA_GIORNI, _as_of, write
 from legal_graph.mcp.chain import _impl_catena
 from legal_graph.paths import resolve_freshness_file
@@ -50,6 +51,28 @@ def test_as_of_naive_viene_normalizzato_a_utc(tmp_path):
     )
     got = _as_of(str(parquet))
     assert got is not None and got.tzinfo is not None
+
+
+def test_as_of_remoto_non_ok_ritorna_none(monkeypatch):
+    """Un 500 con body JSON valido non deve sembrare un metadata fresco."""
+
+    class _Resp:
+        ok = False
+        status_code = 500
+
+        def json(self):
+            return {"timestamp_utc": "2026-11-04T10:00:00+00:00"}
+
+    class _Result:
+        is_ok = True
+        response = _Resp()
+
+    class _Http:
+        def get(self, url):
+            return _Result()
+
+    monkeypatch.setattr(freshness, "_HTTP", _Http())
+    assert _as_of("https://example.test/x.parquet") is None
 
 
 def test_tabella_scritta_e_rileggibile(tmp_path):

@@ -42,7 +42,7 @@ def _as_of(parquet: str) -> datetime | None:
     if meta.startswith(("http://", "https://")):
         try:
             result = _HTTP.get(meta)
-            if not result.is_ok or result.response is None:
+            if not result.is_ok or result.response is None or not result.response.ok:
                 return None
             payload = result.response.json()
         except (OSError, ValueError):  # rete, timeout, JSON malformato
