@@ -150,3 +150,34 @@ def test_cache_scaduta_e_rete_giu_serve_la_copia_vecchia(monkeypatch, tmp_path):
     text, via = lt._fetch_url(url, ttl=7 * 24 * 3600)
     assert text == "testo vecchio"
     assert via == "cache_stale"
+
+
+def test_indice_allegati_usa_httpclient(monkeypatch, tmp_path):
+    """L'indice (177 MB) passa da HttpClient: urllib nei log è anonimo.
+
+    Il bypass era invisibile: lo scaricava `urllib.request` senza UA, quindi
+    nei usage log GCS risultava un client esterno (`Python-urllib/3.12`).
+    """
+    target = tmp_path / "allegati_index.parquet"
+
+    class _Resp:
+        ok = True
+        content = b"PAR1"
+
+    class _Result:
+        is_ok = True
+        response = _Resp()
+
+    seen = {}
+
+    class _Http:
+        def get(self, url):
+            seen["url"] = url
+            return _Result()
+
+    monkeypatch.setattr(lt, "_allegati_index_path", lambda: target)
+    monkeypatch.setattr(lt, "_get_http", lambda: _Http())
+
+    assert lt._ensure_allegati_index_file() == target
+    assert target.read_bytes() == b"PAR1"
+    assert seen["url"] == lt.ALLEGATI_INDEX_URL
