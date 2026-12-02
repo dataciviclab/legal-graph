@@ -90,13 +90,18 @@ def _allegati_index_path() -> Path:
 
 def _ensure_allegati_index_file() -> Path:
     """Scarica l'indice allegati (TTL 24h) e restituisce il path locale."""
-    import urllib.request
-
     path = _allegati_index_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     if not path.exists() or time.time() - path.stat().st_mtime > _ALLEGATI_TTL_SECONDS:
-        with urllib.request.urlopen(ALLEGATI_INDEX_URL, timeout=60) as resp:
-            path.write_bytes(resp.read())
+        # HttpClient, non urllib: senza identità il download dell'indice
+        # (177 MB) risultava `Python-urllib/3.12` nei usage log GCS. Lo
+        # stesso client copre retry e SSL fallback delle fonti PA.
+        result = _get_http().get(ALLEGATI_INDEX_URL)
+        resp = result.response
+        if not result.is_ok or resp is None or not resp.ok:
+            status = resp.status_code if resp is not None else result.err
+            raise OSError(f"HTTP {status} per l'indice allegati")
+        path.write_bytes(resp.content)
     return path
 
 

@@ -24,12 +24,16 @@ import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from urllib.request import urlopen
+
+from lab_connectors.http import HttpClient
 
 SOGLIA_GIORNI = 14
 NOME_FILE = "mart_legal_freshness.parquet"
 
 _FILENAME_RE = re.compile(r"[^/]+$")
+# Identità nei usage log e fallback SSL/retry delle fonti PA: `urlopen`
+# scriveva `Python-urllib/3.12`, indistinguibile dai mirror esterni.
+_HTTP = HttpClient(timeout=10, user_agent="DataCivicLab-legal-graph/0.2")
 
 
 def _as_of(parquet: str) -> datetime | None:
@@ -37,8 +41,10 @@ def _as_of(parquet: str) -> datetime | None:
     meta = _FILENAME_RE.sub("metadata.json", str(parquet))
     if meta.startswith(("http://", "https://")):
         try:
-            with urlopen(meta, timeout=10) as resp:
-                payload = json.load(resp)
+            result = _HTTP.get(meta)
+            if not result.is_ok or result.response is None or not result.response.ok:
+                return None
+            payload = result.response.json()
         except (OSError, ValueError):  # rete, timeout, JSON malformato
             return None
     else:
