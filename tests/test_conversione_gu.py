@@ -1,9 +1,11 @@
-"""Esito formale della conversione dalla Gazzetta (legal-graph#91).
+"""Coerenza tra esito parlamentare (`esito`) e fatto pubblicato dalla GU (`esito_gu`).
 
-`esito` è lo stato parlamentare; `esito_gu` è il fatto pubblicato dalla GU.
-L'issue aveva isolato tre DL del 2026 `in_esame` con un atto di mancata
-conversione già in Gazzetta; il join ne ha trovati altri tre nel verso
-opposto (la GU dice convertito, l'iter dice `in_esame`).
+Design: questi test verificano **proprietà** che devono valere sempre, non
+righe specifiche di dati live. Gli elenchi di URN noti (legal-graph#91) sono
+stati rimossi: un DL che viene convertito upstream faceva fallire il gate
+senza alcuna regressione di codice. Le discrepanze residue (iter `in_esame`
+con GU `convertito`) sono uno stato ammesso e vanno lette come data quality,
+non come errore di build.
 """
 
 from __future__ import annotations
@@ -11,19 +13,6 @@ from __future__ import annotations
 import pytest
 
 from legal_graph.mcp import db
-
-MANCATA = [
-    ("urn:nir:stato:decreto.legge:2026-04-03;42", "in_esame"),
-    ("urn:nir:stato:decreto.legge:2026-05-22;89", "in_esame"),
-    ("urn:nir:stato:decreto.legge:2026-08-05;139", "in_esame"),
-    ("urn:nir:stato:decreto.legge:2026-08-26;153", "decaduto"),
-]
-
-CONVERTITA_MA_IN_ESAME = [
-    "urn:nir:stato:decreto.legge:2026-09-10;157",
-    "urn:nir:stato:decreto.legge:2026-09-17;162",
-    "urn:nir:stato:decreto.legge:2026-09-28;167",
-]
 
 
 @pytest.fixture(scope="module")
@@ -34,31 +23,26 @@ def edges_gu(con):
     return con
 
 
-@pytest.mark.parametrize("urn,esito", MANCATA)
-def test_mancata_conversione(edges_gu, urn, esito):
+@pytest.mark.parametrize(
+    ("gu", "allowed"),
+    [
+        # GU convertito: l'iter o è allineato o è rimasto indietro (gap noto).
+        ("convertito", {"convertito", "in_esame"}),
+        # GU mancata conversione: l'iter non può dire convertito.
+        ("mancata_conversione", {"in_esame", "decaduto"}),
+    ],
+)
+def test_esito_gu_coerente(edges_gu, gu, allowed):
     rows = edges_gu.execute(
-        "SELECT esito, esito_gu FROM edges "
-        "WHERE relation='converte_decreto_legge' AND source_id = ?",
-        [urn],
+        "SELECT source_id, esito FROM edges "
+        "WHERE relation='converte_decreto_legge' AND esito_gu = ?",
+        [gu],
     ).fetchall()
-    assert rows, urn
-    for iter_esito, gu in rows:
-        assert iter_esito == esito, (urn, iter_esito)
-        assert gu == "mancata_conversione", (urn, gu)
-
-
-@pytest.mark.parametrize("urn", CONVERTITA_MA_IN_ESAME)
-def test_gu_corregge_iter_fermo(edges_gu, urn):
-    """La GU dice convertito mentre l'iter è ancora `in_esame`."""
-    rows = edges_gu.execute(
-        "SELECT esito, esito_gu FROM edges "
-        "WHERE relation='converte_decreto_legge' AND source_id = ?",
-        [urn],
-    ).fetchall()
-    assert rows, urn
-    for iter_esito, gu in rows:
-        assert iter_esito == "in_esame", (urn, iter_esito)
-        assert gu == "convertito", (urn, gu)
+    incompatibili = [(urn, esito) for urn, esito in rows if esito not in allowed]
+    assert not incompatibili, (
+        f"{len(incompatibili)} conversioni con esito_gu={gu} e iter incompatibile: "
+        f"{incompatibili[:5]}"
+    )
 
 
 def test_copertura_conversioni_dal_2024(edges_gu):
