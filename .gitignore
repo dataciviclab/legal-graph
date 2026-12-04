@@ -29,3 +29,6 @@ Thumbs.db
 
 # Ruff
 .ruff_cache/
+
+# Cache locale dei support external (support_cache: true)
+out/data/support/

@@ -20,6 +20,11 @@
 root: "../../out"
 schema_version: 1
 
+# Trial cache locale: materializza gli external in out/data/support/_external
+# e li riusa finché la fonte non cambia (ETag/Last-Modified). Da decidere se
+# tenerlo: primo run paga il download, i successivi ~61 HEAD.
+support_cache: true
+
 dataset:
   name: "legal_graph"
   source_id: "dataciviclab_composite"
