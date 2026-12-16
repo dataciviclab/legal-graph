@@ -2,6 +2,29 @@
 
 Storia delle modifiche del grafo. I numeri sono quelli del build indicato.
 
+## 2026-12-16
+
+- **Cutover ai mart consumer dei produttori** — `legal-graph` e `legal-texts`
+  leggono i contratti mart di italia-corpus, senato-akn, open-politica,
+  costituzione-italiana e gu-monitor; rimossi i clean pesanti (normativa,
+  riferimenti, akn_relations, senato_corpus/dibattito/emendamenti, pronunce e
+  massime clean). Supporti: 25 esterni (19 mart + 6 clean) + 3 in legal-texts.
+- **Dati del build locale**: 931.348 nodi, 1.535.621 archi, 22.592 testi +
+  46.728 massime, 8.044.152 termini d'indice. Coperture: `riferimento`
+  185.413 (93,1%), `abroga` 67.856 (97,8%), `emendamento` 497.184 (88,1%),
+  `diventa_legge` 4.193 (95,3%).
+- **Semantica a monte**: `in_nota` escluso da `riferimento`/`abroga`/
+  `cita_costituzione`; `aggiornamento` separato dalle citation; `esito_gu_data`
+  aggiunto su `converte_decreto_legge` (109 archi con data Gazzetta).
+- **GU storico**: `gu_normativi` legge 2024-2026 (non solo 2026): nodi GU
+  presenti in tutte le annualità, rimossi i fallback `dl:2025-*` duplicati.
+- **`cited` include i target di `diventa_legge`** (`mart_atti.urn_normattiva`):
+  recuperati i nodi catalogo e gli archi `diventa_legge` che sparivano
+  (3.604 → 4.193).
+- **Regressione testata**: nuovo `TestCutoverMarts` in
+  `tests/test_graph_integrity.py` (GU per anno, fallback DL, target
+  diventa_legge); suite locale 427 passed.
+
 ## 2026-11-18
 
 - **`attua_delega`: `evidence_locator` su entrambi i rami** — la relazione

@@ -23,8 +23,8 @@ WITH massime_norme_dated AS (
               ELSE TRY_CAST(norma_data AS DATE) END) AS norma_data_date
     FROM read_parquet('{support.massime_norme.path}')
 ),
--- Metadati atto-level dal mart consumer IC: EIV (solo corpus, come il
--- vecchio akn_act_meta) e vigenza_fonte (corpus + atti_api).
+-- Metadati atto-level dal mart consumer IC `mart_lg_atti`: EIV (solo
+-- corpus) e vigenza_fonte (corpus + atti_api).
 normativa_meta AS (
     SELECT
         urn,
@@ -104,6 +104,13 @@ cited AS (
           OR r.fonte_anno_espressione >= r.bersaglio_anno - 1
           OR (r.da_regex AND r.peso < 5)
       )
+    UNION
+    -- Target di `diventa_legge` (open-politica `mart_atti.urn_normattiva`):
+    -- senza il nodo catalogo l'edge viene scartato in `edges_diventa_legge`
+    -- (112 archi persi nel cutover 2026-12 prima di questo ramo).
+    SELECT DISTINCT NULLIF(urn_normattiva, '') AS urn
+    FROM read_parquet('{support.atti.path}')
+    WHERE NULLIF(urn_normattiva, '') LIKE 'urn:nir:%'
 ),
 
 nodes_catalogo AS (
@@ -232,7 +239,7 @@ nodes_gu AS (
         NULL::VARCHAR AS materia,
         NULL::INTEGER AS qualita_score,
         NULL::INTEGER AS sunsetting_score
-    FROM read_parquet('{support.gu_normativi.path}')
+    FROM read_parquet({support.gu_normativi.outputs}, union_by_name = true)
     WHERE NULLIF(urn_normattiva, '') IS NOT NULL
 ),
 
@@ -702,7 +709,7 @@ nodes_norme AS (
               -- mart_legal_edges.sql, che parsa numero/anno dall'id URN.
               SELECT 1 FROM (
                   SELECT urn AS id FROM read_parquet('{support.normativa.path}') WHERE NULLIF(urn, '') IS NOT NULL
-                  UNION ALL SELECT COALESCE(NULLIF(urn_normattiva, ''), 'gu:' || id) AS id FROM read_parquet('{support.gu_normativi.path}')
+                  UNION ALL SELECT COALESCE(NULLIF(urn_normattiva, ''), 'gu:' || id) AS id FROM read_parquet({support.gu_normativi.outputs}, union_by_name = true)
                   UNION ALL SELECT id FROM nodes_catalogo
               ) n
               WHERE n.id LIKE 'urn:nir:stato:%'
@@ -790,7 +797,7 @@ nodes_dl AS (
           -- (mart_legal_edges.sql): normativa + atti_api + gu.
           SELECT 1 FROM (
               SELECT urn AS id FROM read_parquet('{support.normativa.path}') WHERE NULLIF(urn, '') IS NOT NULL
-              UNION ALL SELECT COALESCE(NULLIF(urn_normattiva, ''), 'gu:' || id) AS id FROM read_parquet('{support.gu_normativi.path}')
+              UNION ALL SELECT COALESCE(NULLIF(urn_normattiva, ''), 'gu:' || id) AS id FROM read_parquet({support.gu_normativi.outputs}, union_by_name = true)
               UNION ALL SELECT id FROM nodes_catalogo
           ) n
           WHERE n.id LIKE 'urn:nir:stato:decreto.legge:%'

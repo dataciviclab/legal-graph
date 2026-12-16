@@ -57,17 +57,11 @@ akn_locator AS (
     GROUP BY 1, 2, 3
 ),
 
--- Identità degli atti normativi: la prende dai **nodi**, non dal clean.
--- `mart_legal_nodes` ha già tipo/oggetto/numero/anno per URN (corpus e
--- `atti_api`, che `nodes_atti_api` pubblica con source='normativa'), quindi
--- questa CTE non ri-deriva nulla. Verificato: con il clean `attua_delega`
--- produceva 2.042 coppie (4.165 righe per le espressioni duplicate) e con i
--- nodi 2.042 coppie distinte, 0 perse / 0 aggiunte; l'euristica titolo 472/472.
---
--- Eccezione voluta: `urn_lookup` (filename→URN per `cita_costituzione`) resta
--- sul clean. `nodes` espone solo l'espressione `is_current`; usando i nodi si
--- perdono 12 coppie su 6.030 (0,2%) perché la citazione viene da uno snapshot
--- non corrente. Lì la sorgente completa serve davvero.
+-- Identità degli atti normativi: la prende dai **nodi**, non da un clean.
+-- `mart_lg_atti` alimenta `nodes` con source='normativa' (corpus + atti_api)
+-- e `mart_legal_nodes` ha già tipo/oggetto/numero/anno per URN: questa CTE
+-- non ri-deriva nulla. Le citation leggono già `stg_riferimenti` (mart
+-- `mart_lg_relazioni`), non serve più un lookup filename→URN.
 normativa_types AS (
     SELECT
         id AS urn,
@@ -94,9 +88,9 @@ urn_aliases AS (
     -- questo file è stata rimossa il 2026-11: una sola fonte di verità.
 ),
 
--- Citation: `mart_riferimenti_urn` porta già la URN canonica su entrambi i
--- lati (normalizzazione in italia-corpus). Qui join esatto sui nodi: nessuna
--- chiave annuale duplicata nel compose.
+-- Citation: `stg_riferimenti` (mart `mart_lg_relazioni`) porta già la URN
+-- canonica su entrambi i lati (normalizzazione in italia-corpus). Qui join
+-- esatto sui nodi: nessuna chiave annuale duplicata nel compose.
 edges_riferimenti AS (
     SELECT
         r.fonte_urn AS source_id,

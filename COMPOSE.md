@@ -67,16 +67,19 @@ Metodo: `EXPLAIN ANALYZE` + `HTTPFS HTTP Stats` con le colonne realmente
 usate, una connessione per lettura (la full-scan del file è un limite
 superiore: DuckDB legge solo le colonne proiettate).
 
-| Support | Prima | Dopo | Δ |
+| Support | Prima (audit 2026-11-27) | Dopo | Δ |
 |---|---|---|---|
-| `riferimenti_urn` (8 letture) | 52,9 MiB | **13,7** (stg) | −39,2 |
-| `senato_emendamenti` (3 letture) | 78,8 MiB | **28,2** (mart + stg) | −50,6 |
-| `normativa` per l'identità | 2 letture | **1** (nodi) | −1,6 |
+| `riferimenti` | 52,9 MiB (8 letture del vecchio mart URN) | **19,8 MiB** in 1 lettura (`mart_lg_relazioni`, stg) | −33,1 |
+| `senato_emendamenti` (3 letture) | 78,8 MiB | **28,6 MiB** (mart + stg) | −50,2 |
+| `senato_dibattito` | 97,4 MB clean | **7,4 MB** mart | −90,0 |
+| `senato_corpus` | 33,7 MB clean | **0,69 MB** mart | −33,0 |
+| `pronunce` (metadati nel grafo) | 98,4 MB clean | **0,21 MB** mart | −98,2 |
 | `pronunce` (testo) | 76,8 nel grafo | 76,8 in `legal_texts` | fuori dal grafo |
 
-Totale: **~−91 MiB/run** sui 521 MiB misurati dall'audit compose (−17%).
-L'indice (`testi`, 82,9 MiB) è invariato; `mart_riferimenti_urn` (13,7 MiB)
-resta il file più riletto, ora una volta sola.
+Dal 2026-12 il support `riferimenti` è il mart unico `mart_lg_relazioni`
+(19,8 MiB): `stg_riferimenti` lo materializza una volta e nodi, archi e
+copertura leggono quella tabella. L'indice (`testi`, 82,9 MiB) resta il
+supporto più pesante; il suo costo di build è invariato.
 
 L'indice non stava in 4GB con la query originale: `regexp_extract_all` +
 `UNNEST` materializzano le liste fuori dal buffer manager, quindi
@@ -104,17 +107,18 @@ L'indice cambia solo quando cambia il corpus, il grafo a ogni fix di SQL:
 ## Mart (ordine compose)
 
 ```text
-0  stg_riferimenti          ← una lettura di mart_riferimenti_urn (13,7 MiB)
-                              usata da nodi, archi e copertura: prima 8
-                              scansioni = 52,9 MiB/run. `internal: true`
+0  stg_riferimenti          ← una lettura di `mart_lg_relazioni` (19,8 MiB)
+                              usata da nodi, archi e copertura: prima 4
+                              support (riferimenti+akn_relations+…), qui
+                              una sola scansione. `internal: true`
 0b stg_emendamenti          ← mart `senato-akn.mart_emendamenti` (grano
                               emendamento, 28 MB) letto una volta sola:
                               prima 3 scansioni del clean = 78,8 MiB/run
 1 mart_legal_nodes          ← support esterni (+ nodi Camera/Senato da
-                              open-politica `atti` e `persone`; eiv da akn_act_meta,
-                              nodi dl:* da atti.mart_dl,
-                              **nodi catalogo** da atti_index per gli atti citati
-                              fuori corpus: solo identità, nessun testo;
+                              open-politica `atti` e `persone`; eiv da
+                              `mart_lg_atti`, nodi dl:* da atti.mart_dl,
+                              **nodi catalogo** da `mart_lg_catalogo` per gli
+                              atti citati fuori corpus: solo identità, nessun testo;
                               **nodi UE** `celex:*` da `direttive_ue`: una riga per
                               CELEX, le due grafie URN collassano sullo stesso nodo)
 2 mart_legal_edges          ← support esterni + stg + identità da nodes
@@ -211,7 +215,7 @@ make lint
 Le fonti si leggono **HTTPS dirette** — nessun clone locale.
 
 > **Artefatti upstream nuovi**: se `italia-corpus` aggiunge una colonna a un
-> support (es. `articolo` in `mart_riferimenti_urn`), il build locale usa il
+> support (es. `articolo` in `mart_lg_relazioni`), il build locale usa il
 > parquet in `out/` e fallisce con un **binder error** che sembra un bug del
 > codice. Ordine giusto: `make download-gcs` **prima** di `make run`. Stessa
 > cosa per l'MCP: le view sono create al bootstrap, dopo `make run` va

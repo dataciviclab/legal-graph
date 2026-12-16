@@ -72,7 +72,8 @@ support:
 
   # -- gu-monitor (mart su GCS, via registry) -----------------------
   # Due contratti piccoli invece del clean multi-anno (100.705 righe):
-  # - gu_normativi: nodi GU dell'anno corrente (solo righe con URN)
+  # - gu_normativi: nodi GU 2024-2026 (solo righe con URN), multi-anno
+  #   (mart per-anno su GCS; letti con `{support.gu_normativi.outputs}`)
   # - gu_conversioni: esito formale delle conversioni DL (2024-2026), mart
   #   multi-anno flat di `gu_atti`; `uri` esplicita perché il resolver
   #   external di toolkit cerca ancora il layout per-anno (mart_parquet).
@@ -82,7 +83,7 @@ support:
     slug: gu_atti
     layer: mart
     table: mart_normativi_urn
-    years: [2026]
+    years: [2024, 2025, 2026]
   - name: gu_conversioni
     type: external
     repo: gu-monitor
@@ -287,9 +288,9 @@ mart:
   #   1 mart_legal_nodes / 2 mart_legal_edges  <- support esterni + stg
   #   3+ metrics, search_keys, rel, emend_leg  <- FROM mart_legal_*
   tables:
-    # Staging interno: `mart_riferimenti_urn` è letta 8 volte (nodi, archi,
-    # copertura) con colonne diverse, 52,9 MiB/run su un file da 13,7.
-    # Materializzata una volta, le tre tabelle la leggono dalla sessione.
+    # Staging interno: `mart_lg_relazioni` è letta 8 volte (nodi, archi,
+    # copertura) con colonne diverse. Materializzata una volta, le tre
+    # tabelle la leggono dalla sessione.
     # `internal: true`: il parquet resta in out/ ma non è un contratto
     # pubblico (fuori da mart_refs/marts del registry).
     - name: "stg_riferimenti"

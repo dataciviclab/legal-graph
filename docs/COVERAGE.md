@@ -1,6 +1,11 @@
 # Copertura legal-graph — mappa onesta
 
-Data: 2026-10-08 · aggiornata 2026-11-17 · Fonte: mart pubblicato 2026-11-16
+Data: 2026-10-08 · aggiornata 2026-12-16 · Fonte: mart pubblicato 2026-11-16 + build locale cutover 2026-12-16
+
+> **2026-12-16 — cutover ai mart consumer** (build locale): **931.348 nodi /
+> 1.535.621 archi**; `riferimento` 185.413 (93,1%), `abroga` 67.856 (97,8%),
+> `emendamento` 497.184 (88,1%), `diventa_legge` 4.193 (95,3%). I numeri
+> sotto restano la fotografia del build pubblicato 2026-11-16.
 
 > 2026-11-17 — build con **916.355 nodi / 1.411.497 archi**, direttive UE incluse.
 > I numeri vengono dal mart **pubblicato su GCS** (`dataciviclab-mart/legal-graph/legal_graph/2026/`), non da `out/` locale: il MCP `legal_coverage` legge il locale quando esiste, e i due divergono di ~90 archi. Per citare "il pubblicato" usare i path GCS.

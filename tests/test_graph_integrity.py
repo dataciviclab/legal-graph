@@ -883,3 +883,55 @@ class TestGranularitaAbroga:
         assert uno > 10_000, f"attesi molti archi con un solo articolo, trovati {uno}"
         # l'atto intero enumerato articolo per articolo esiste ed è visibile
         assert massimo > 50, f"n_locator massimo {massimo}: il caso 'atto intero' non comparirebbe"
+
+class TestCutoverMarts:
+    """Regressioni del cutover ai mart consumer (2026-12-16)."""
+
+    def test_nodi_gu_tutte_le_annualita(self, con):
+        """`gu_normativi` legge 2024-2026, non la sola partizione 2026."""
+        if not _has_table(con, "nodes"):
+            pytest.skip("nodes non presenti")
+        rows = con.execute("""
+            SELECT TRY_CAST(EXTRACT(YEAR FROM TRY_CAST(data AS DATE)) AS INTEGER) AS anno,
+                   COUNT(*)
+            FROM nodes WHERE source = 'gu'
+            GROUP BY 1 ORDER BY 1
+        """).fetchall()
+        per_anno = {anno: n for anno, n in rows if anno is not None}
+        assert {2024, 2025, 2026} <= set(per_anno), f"nodi GU per anno: {per_anno}"
+        assert all(per_anno[y] > 0 for y in (2024, 2025, 2026)), per_anno
+        # URN GU 2025 deve esistere come nodo (gu/catalogo/normativa), non come
+        # fallback dl:2025-196.
+        row = con.execute(
+            "SELECT source FROM nodes WHERE id = 'urn:nir:stato:decreto.legge:2025-12-27;196'"
+        ).fetchone()
+        assert row is not None and row[0] != "decreti_legge", (
+            f"URN GU 2025 assente o degradato a fallback: {row}"
+        )
+        for codice in ("dl:2025-196", "dl:2025-201", "dl:2025-54", "dl:2025-55", "dl:2025-68"):
+            n = con.execute(
+                "SELECT COUNT(*) FROM nodes WHERE id = ? AND source = 'decreti_legge'",
+                [codice],
+            ).fetchone()[0]
+            assert n == 0, f"{codice} resta un fallback dl:* nonostante l'URN GU storico"
+
+    def test_diventa_legge_target_hanno_nodo(self, con):
+        """I target URN di `diventa_legge` (mart_atti) devono avere un nodo.
+
+        Prima del fix `cited` non includeva i target di `diventa_legge`: 112
+        archi sparivano nel cutover perché il nodo catalogo non nasceva.
+        """
+        if not (_has_table(con, "edges") and _has_table(con, "nodes")):
+            pytest.skip("edges/nodes non presenti")
+        missing = con.execute("""
+            SELECT COUNT(*) FROM edges e
+            WHERE e.relation = 'diventa_legge'
+              AND NOT EXISTS (SELECT 1 FROM nodes n WHERE n.id = e.target_id)
+        """).fetchone()[0]
+        assert missing == 0, f"{missing} diventa_legge con target senza nodo"
+        n = con.execute("""
+            SELECT COUNT(*) FROM edges WHERE relation = 'diventa_legge'
+        """).fetchone()[0]
+        # 3.604 nel cutover senza i target; con `cited` esteso ai target
+        # mart_atti gli archi salgono a 4.193 (più target catalogo ora creati).
+        assert n > 4_000, f"diventa_legge tornati al buco: {n} archi"
