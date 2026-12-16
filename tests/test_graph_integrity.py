@@ -231,7 +231,7 @@ class TestEvidenzaFormulaica:
             WITH bp AS (
                 SELECT evidence FROM edges
                 WHERE relation = 'riferimento'
-                  AND evidence IS NOT NULL AND evidence <> 'akn:ref'
+                  AND evidence IS NOT NULL AND evidence NOT IN ('akn:ref', 'akn:ref:snippet-missing')
                 GROUP BY 1 HAVING COUNT(DISTINCT source_id) > 50
             )
             SELECT COUNT(*) FROM edges e
@@ -293,7 +293,7 @@ class TestEvidenzaFormulaica:
             WHERE COALESCE(evidence_kind = 'missing', FALSE)
               IS DISTINCT FROM (
                   relation = 'riferimento'
-                  AND (evidence IS NULL OR evidence = '' OR evidence = 'akn:ref')
+                  AND (evidence IS NULL OR evidence = '' OR evidence IN ('akn:ref', 'akn:ref:snippet-missing'))
               )
         """).fetchone()[0]
         assert mismatch == 0, f"{mismatch} edge con evidence_kind 'missing' incoerente"

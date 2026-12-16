@@ -101,8 +101,10 @@ def test_mappa_support_segue_l_sql():
 
     # `gu_acts` sostiene `esito_gu` sullo stesso arco (legal-graph#91): senza,
     # una catena di conversione potrebbe poggiare su una Gazzetta vecchia.
-    assert _REL_SUPPORT["converte_decreto_legge"] == ("atti", "dl", "gu_acts")
-    assert "atti_api" in _REL_SUPPORT["attua_delega"]
+    # Dal 2026-12 il support è il mart `gu_conversioni` del produttore.
+    assert _REL_SUPPORT["converte_decreto_legge"] == ("atti", "dl", "gu_conversioni")
+    # `attua_delega` legge `mart_lg_atti`: corpus e atti_api sono un solo mart.
+    assert _REL_SUPPORT["attua_delega"] == ("riferimenti_urn", "normativa")
 
 
 def test_eta_ricalcolata_da_as_of(tmp_path, monkeypatch):

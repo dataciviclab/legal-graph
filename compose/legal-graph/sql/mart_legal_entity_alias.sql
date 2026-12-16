@@ -5,7 +5,7 @@
 --
 -- Perché una tabella e non una view: dopo M1 il nodo `camera:atto:{leg}_{id}`
 -- non esiste più (l'atto è `camera:{leg}:{id}`). L'alias deve sopravvivere
--- alla rimozione del nodo, quindi si deriva dalla fonte (`camera_relatori`)
+-- alla rimozione del nodo, quindi si deriva dalle relazioni Camera (`relazioni_parlamentari`)
 -- e non da `nodes`.
 --
 -- `dl:*` / `norma:decreto legge` → URN restano derivati da `mart_legal_nodes`:
@@ -16,11 +16,12 @@
 
 WITH camera AS (
     SELECT DISTINCT
-        'camera:atto:' || r.atto_id_leg AS alias_id,
-        'camera:' || split_part(r.atto_id_leg, '_', 1)
-            || ':' || split_part(r.atto_id_leg, '_', 2) AS entity_id
-    FROM read_parquet({support.camera_relatori.outputs}, union_by_name = true) r
-    WHERE regexp_matches(r.atto_id_leg, '^[0-9]+_[0-9]+$')
+        'camera:atto:' || split_part(r.target_id, ':', 2)
+            || '_' || split_part(r.target_id, ':', 3) AS alias_id,
+        r.target_id AS entity_id
+    FROM read_parquet('{support.relazioni_parlamentari.path}') r
+    WHERE r.relation = 'relatore'
+      AND regexp_matches(r.target_id, '^camera:[0-9]+:[0-9]+$')
 ),
 
 dl_alias AS (

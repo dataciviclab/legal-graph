@@ -3,7 +3,7 @@
 Design: questi test verificano **proprietà** che devono valere sempre, non
 righe specifiche di dati live. Gli elenchi di URN noti (legal-graph#91) sono
 stati rimossi: un DL che viene convertito upstream faceva fallire il gate
-senza alcuna regressione di codice. Le discrepanze residue (iter `in_esame`
+senza alcuna regressione di codice. Le discrepanze residue (iter `in_esame`/`restituito`
 con GU `convertito`) sono uno stato ammesso e vanno lette come data quality,
 non come errore di build.
 """
@@ -27,7 +27,10 @@ def edges_gu(con):
     ("gu", "allowed"),
     [
         # GU convertito: l'iter o è allineato o è rimasto indietro (gap noto).
-        ("convertito", {"convertito", "in_esame"}),
+        # `restituito` può precedere la conversione (DL restituito al Governo e
+        # ripresentato) e resta nell'iter finché lo snapshot parlamentare non
+        # recepisce la legge: il fatto formale GU prevale.
+        ("convertito", {"convertito", "in_esame", "restituito"}),
         # GU mancata conversione: l'iter non può dire convertito.
         ("mancata_conversione", {"in_esame", "decaduto"}),
     ],
@@ -82,9 +85,20 @@ def test_nessun_fan_out(edges_gu):
 def test_esito_gu_solo_sulle_conversioni(edges_gu):
     n = edges_gu.execute(
         "SELECT count(*) FROM edges "
-        "WHERE relation <> 'converte_decreto_legge' AND esito_gu IS NOT NULL"
+        "WHERE relation <> 'converte_decreto_legge' "
+        "AND (esito_gu IS NOT NULL OR esito_gu_data IS NOT NULL)"
     ).fetchone()[0]
     assert n == 0
+
+
+def test_esito_gu_porta_la_data_della_gazzetta(edges_gu):
+    """Il fatto formale include anche quando la GU ha pubblicato l'atto."""
+    n = edges_gu.execute(
+        "SELECT count(*) FROM edges "
+        "WHERE relation='converte_decreto_legge' "
+        "AND esito_gu IS NOT NULL AND esito_gu_data IS NULL"
+    ).fetchone()[0]
+    assert n == 0, f"{n} conversioni con esito_gu senza data Gazzetta"
 
 
 def test_parse_id_urn_e_fallback_dl():

@@ -8,10 +8,10 @@
 -- esclusione id gia' presenti in normativa (backbone).
 -- Qualità IC (stato/materia/qualita_score/sunsetting_score): colonne
 -- in coda; NULL per sorgenti non-normativa.
--- EIV (akn_act_meta): entrata in vigore effettiva AKN, colonna in coda.
--- vigenza_fonte (normativa clean, IC): origine di `stato`
--- (normattiva|non_coperto|esclusione), in coda; `atti_api` per gli atti fuori
--- collezione IC (fetch dettaglio-atto-urn); NULL per non-normativa.
+-- EIV: colonna in coda da `mart_lg_atti.ingresso_in_vigore` (solo corpus;
+-- gli atti_api restano NULL come prima).
+-- vigenza_fonte (mart_lg_atti, IC): origine di `stato`
+-- (normattiva|non_coperto|esclusione|atti_api), in coda; NULL per non-normativa.
 
 WITH massime_norme_dated AS (
     -- `norma_data` arriva dai mart di costituzione-italiana come stringa
@@ -23,25 +23,31 @@ WITH massime_norme_dated AS (
               ELSE TRY_CAST(norma_data AS DATE) END) AS norma_data_date
     FROM read_parquet('{support.massime_norme.path}')
 ),
-akn_meta AS (
+-- Metadati atto-level dal mart consumer IC: EIV (solo corpus, come il
+-- vecchio akn_act_meta) e vigenza_fonte (corpus + atti_api).
+normativa_meta AS (
     SELECT
-        fonte_urn,
-        MIN(eiv) AS eiv
-    FROM read_parquet('{support.akn_act_meta.path}')
-    WHERE NULLIF(fonte_urn, '') IS NOT NULL
-      AND eiv IS NOT NULL
-    GROUP BY fonte_urn
+        urn,
+        MAX(CAST(ingresso_in_vigore AS VARCHAR)) FILTER (WHERE in_corpus) AS eiv,
+        MAX(NULLIF(vigenza_fonte, '')) AS vigenza_fonte
+    FROM read_parquet('{support.normativa.path}')
+    WHERE NULLIF(urn, '') IS NOT NULL
+    GROUP BY urn
 ),
 
 nodes_normativa AS (
+    -- `mart_lg_atti` è già al grano URN corrente (~20.771 corpus + 171
+    -- atti_api): niente `is_current` da rifare qui. `collezione` è il
+    -- metadato di corpus (serve a `legal_text` per il path collezioni/);
+    -- per gli atti API il label resta quello storico.
     SELECT
         urn AS id,
         tipo,
         CAST(data AS VARCHAR) AS data,
         numero,
-        oggetto AS title,
-        collezione,
-        filename AS source_filename,
+        titolo AS title,
+        COALESCE(NULLIF(collezione, ''), CASE WHEN origine_fonte = 'atti_api' THEN 'Normattiva API' END) AS collezione,
+        COALESCE(NULLIF(filename, ''), urn) AS source_filename,
         'normativa' AS source,
         anno_atto AS anno,
         lunghezza_caratteri AS length_chars,
@@ -54,35 +60,6 @@ nodes_normativa AS (
         sunsetting_score
     FROM read_parquet('{support.normativa.path}')
     WHERE NULLIF(urn, '') IS NOT NULL
-      -- una sola espressione corrente per URN (italia-corpus #88): è già la
-      -- VIGENZA più recente quando esiste, altrimenti l'ORIGINALE
-      AND is_current
-),
-
--- vigenza_fonte dell'espressione corrente, per URN.
---
--- Il vecchio workaround `stato_per_urn` (FIRST + CASE su '_VIGENZA_') nasceva
--- dal presupposto che `stato` si leggesse dal testo: uno snapshot ORIGINALE non
--- porta tombstone e si sarebbe marcato "vigente" (issue #67).
---
--- Oggi non è più così: `stato` arriva da `status.parquet` via `integra_vigenza`,
--- è **atto-level** (join su codice_redazionale + data GU) e viene scritto
--- **identico su tutte le espressioni**. Per questo `stato`/`vigenza_fonte` non
--- possono cambiare qualunque riga si scelga: **il delta 0 è strutturale, non
--- fortuito**. `is_current` seleziona l'espressione corrente; qui si aggancia
--- solo `vigenza_fonte` (che `all_nodes` non porta).
---
--- `GROUP BY urn`: robustezza se un URN avesse due righe `is_current` (bug di
--- dati): la LEFT JOIN non deve duplicare il nodo (il test lo intercetta, ma
--- meglio non dipenderne).
-normativa_fonte AS (
-    SELECT
-        urn,
-        MAX(NULLIF(vigenza_fonte, '')) AS vigenza_fonte
-    FROM read_parquet('{support.normativa.path}')
-    WHERE NULLIF(urn, '') IS NOT NULL
-      AND is_current
-    GROUP BY urn
 ),
 normativa AS (
     SELECT
@@ -115,7 +92,11 @@ cited AS (
     -- nodo l'arco restava dangling.
     SELECT DISTINCT r.bersaglio_urn AS urn
     FROM stg_riferimenti r
-    WHERE r.rel_type IN ('citation', 'abroga')
+    WHERE r.rel_type IN (
+            'citation', 'abroga',
+            'modifica', 'sostituisce', 'split', 'join', 'renumbering'
+        )
+      AND NOT (r.rel_type IN ('citation', 'abroga') AND r.in_nota)
       AND r.bersaglio_urn LIKE 'urn:nir:%'
       AND (
           r.fonte_anno_espressione IS NULL
@@ -133,10 +114,10 @@ nodes_catalogo AS (
     FROM (
         SELECT
             i.urn AS id,
-            i.denominazione AS tipo,
+            i.tipo,
             regexp_extract(i.urn, ':(\d{4}-\d{2}-\d{2});', 1) AS data,
             CAST(i.numero AS VARCHAR) AS numero,
-            COALESCE(NULLIF(i.titolo, ''), i.descrizione) AS title,
+            i.titolo AS title,
             'Catalogo Normattiva' AS collezione,
             -- source dedicato: sono nodi di **identità** senza testo, qualità o
             -- materia. Tenerli fuori da `source='normativa'` preserva gli
@@ -150,21 +131,16 @@ nodes_catalogo AS (
             NULL::BIGINT AS length_words,
             NULL::VARCHAR AS celex,
             NULLIF(i.codice_redazionale, '') AS codice_redazionale,
-            CASE
-                WHEN CAST(i.classe AS VARCHAR) IN ('1', '2') THEN 'vigente'
-                ELSE 'abrogato'
-            END AS stato,
+            i.stato,
             -- materia dal catalogo (classificatore IC): senza, i nodi catalogo
             -- sarebbero invisibili a `legal_search(materia=...)`.
             NULLIF(i.materia, '') AS materia,
             NULL::INTEGER AS qualita_score,
-            NULL::INTEGER AS sunsetting_score,
-            ROW_NUMBER() OVER (PARTITION BY i.urn ORDER BY i.data_gu) AS _rn
+            NULL::INTEGER AS sunsetting_score
         FROM read_parquet('{support.atti_index.path}') i
         JOIN cited c ON c.urn = i.urn
         WHERE NULLIF(i.urn, '') IS NOT NULL
-          AND NOT i.in_corpus
-    ) WHERE _rn = 1
+    )
 ),
 
 nodes_articoli AS (
@@ -256,7 +232,7 @@ nodes_gu AS (
         NULL::VARCHAR AS materia,
         NULL::INTEGER AS qualita_score,
         NULL::INTEGER AS sunsetting_score
-    FROM read_parquet({support.gu_acts.outputs}, union_by_name = true)
+    FROM read_parquet('{support.gu_normativi.path}')
     WHERE NULLIF(urn_normattiva, '') IS NOT NULL
 ),
 
@@ -412,38 +388,35 @@ nodes_emend AS (
 ),
 
 nodes_dib AS (
+    -- Identità canonica dal produttore (`mart_interventi`): il vecchio id
+    -- `senatore:data:ordine` collideva tra documenti diversi dello stesso
+    -- giorno (1.674 interventi collassati sul clean 2026-12). Il produttore
+    -- deduplica le copie directory Atto su questa stessa chiave.
     SELECT
-        id, tipo, data, numero, title, collezione, source_filename,
-        source, anno, length_chars, length_words, celex, codice_redazionale,
-        stato, materia, qualita_score, sunsetting_score
-    FROM (
-        SELECT
-            'senato:dib:' || CAST(senatore_id AS VARCHAR) || ':' || CAST(data_seduta AS VARCHAR) || ':' || CAST(ordine_intervento AS VARCHAR) AS id,
-            tipologia AS tipo,
-            CAST(data_seduta AS VARCHAR) AS data,
-            nome_oratore AS numero,
-            -- anteprima dell'intervento (clean senato-akn): `text_intervento`
-            -- è 82 MB su 96 MB del clean per 100 caratteri di titolo
-            LEFT(text_preview, 100) AS title,
-            'Senato Dibattito' AS collezione,
-            document_id AS source_filename,
-            'senato_dib' AS source,
-            YEAR(data_seduta) AS anno,
-            text_len AS length_chars,
-            NULL::BIGINT AS length_words,
-            NULL::VARCHAR AS celex,
-            NULL::VARCHAR AS codice_redazionale,
-            NULL::VARCHAR AS stato,
-            NULL::VARCHAR AS materia,
-            NULL::INTEGER AS qualita_score,
-            NULL::INTEGER AS sunsetting_score,
-            ROW_NUMBER() OVER (
-                PARTITION BY senatore_id, data_seduta, ordine_intervento
-                ORDER BY document_id
-            ) AS _rn
-        FROM read_parquet('{support.senato_dibattito.path}')
-        WHERE senatore_id IS NOT NULL
-    ) WHERE _rn = 1
+        'senato:dib:' || legislatura || ':' || document_id || ':'
+            || CAST(senatore_id AS VARCHAR) || ':'
+            || CAST(ordine_intervento AS VARCHAR) AS id,
+        tipologia AS tipo,
+        CAST(data_seduta AS VARCHAR) AS data,
+        nome_oratore AS numero,
+        -- anteprima dell'intervento (mart_interventi, già ≤240 char)
+        LEFT(text_preview, 100) AS title,
+        'Senato Dibattito' AS collezione,
+        document_id AS source_filename,
+        'senato_dib' AS source,
+        YEAR(data_seduta) AS anno,
+        text_len AS length_chars,
+        NULL::BIGINT AS length_words,
+        NULL::VARCHAR AS celex,
+        NULL::VARCHAR AS codice_redazionale,
+        NULL::VARCHAR AS stato,
+        NULL::VARCHAR AS materia,
+        NULL::INTEGER AS qualita_score,
+        NULL::INTEGER AS sunsetting_score
+    FROM read_parquet('{support.senato_dibattito.path}')
+    WHERE senatore_id IS NOT NULL
+      AND NULLIF(document_id, '') IS NOT NULL
+      AND NULLIF(legislatura, '') IS NOT NULL
 ),
 
 -- Seduta e nome d'aula del senatore (prima seduta): conserva `data`,
@@ -568,7 +541,7 @@ nodes_persone AS (
     ) = 1
 ),
 
--- Votazioni Senato su oggetto/DDL (open-politica senato_votazioni_oggetto)
+-- Votazioni Senato (open-politica `mart_votazioni_senato`)
 nodes_votazione AS (
     SELECT
         'votazione:' || votazione_id AS id,
@@ -590,7 +563,7 @@ nodes_votazione AS (
         NULL::VARCHAR AS materia,
         NULL::INTEGER AS qualita_score,
         NULL::INTEGER AS sunsetting_score
-    FROM read_parquet({support.senato_votazioni_oggetto.outputs}, union_by_name = true)
+    FROM read_parquet('{support.votazioni_senato.path}')
     WHERE NULLIF(votazione_id, '') IS NOT NULL
 ),
 
@@ -728,9 +701,8 @@ nodes_norme AS (
               -- è lo stesso insieme su cui cerca `norma_urn_lookup` in
               -- mart_legal_edges.sql, che parsa numero/anno dall'id URN.
               SELECT 1 FROM (
-                  SELECT urn AS id FROM read_parquet('{support.normativa.path}') WHERE is_current AND NULLIF(urn, '') IS NOT NULL
-                  UNION ALL SELECT urn AS id FROM read_parquet('{support.atti_api.path}') WHERE NULLIF(urn, '') IS NOT NULL
-                  UNION ALL SELECT COALESCE(NULLIF(urn_normattiva, ''), 'gu:' || id) AS id FROM read_parquet({support.gu_acts.outputs}, union_by_name = true)
+                  SELECT urn AS id FROM read_parquet('{support.normativa.path}') WHERE NULLIF(urn, '') IS NOT NULL
+                  UNION ALL SELECT COALESCE(NULLIF(urn_normattiva, ''), 'gu:' || id) AS id FROM read_parquet('{support.gu_normativi.path}')
                   UNION ALL SELECT id FROM nodes_catalogo
               ) n
               WHERE n.id LIKE 'urn:nir:stato:%'
@@ -755,42 +727,6 @@ nodes_norme AS (
                     END
           )
     ) WHERE _rn = 1
-),
-
--- Nodi da Normattiva API (dettaglio-atto-urn): leggi ordinarie non in
--- collezioni ZIP, con vigenza reale dall'API. Aggiunto 2026-10.
--- La dedup vs nodes_normativa è gestita dal WHERE esterno nel UNION ALL.
-nodes_atti_api AS (
-    SELECT
-        id, tipo, data, numero, title, collezione, source_filename,
-        source, anno, length_chars, length_words, celex, codice_redazionale,
-        stato, materia, qualita_score, sunsetting_score
-    FROM (
-        SELECT
-            urn AS id,
-            COALESCE(NULLIF(tipo_descrizione, ''), 'LEGGE') AS tipo,
-            vigenza_inizio AS data,
-            CAST(numero AS VARCHAR) AS numero,
-            titolo AS title,
-            'Normattiva API' AS collezione,
-            urn AS source_filename,
-            'normativa' AS source,
-            anno AS anno,
-            NULL::BIGINT AS length_chars,
-            NULL::BIGINT AS length_words,
-            NULL::VARCHAR AS celex,
-            NULL::VARCHAR AS codice_redazionale,
-            -- Vigenza reale dall'API (non tombstone detection)
-            stato AS stato,
-            -- materia: stesso classificatore del corpus (italia-corpus
-            -- fetch_urn_acts); senza, questi atti sono invisibili ai filtri
-            NULLIF(materia, '') AS materia,
-            NULL::INTEGER AS qualita_score,
-            NULL::INTEGER AS sunsetting_score
-        FROM read_parquet('{support.atti_api.path}')
-        WHERE NULLIF(urn, '') IS NOT NULL
-          AND numero IS NOT NULL
-    )
 ),
 
 nodes_promovimento AS (
@@ -853,9 +789,8 @@ nodes_dl AS (
           -- stesso insieme e stesso parsing di `conversione_dl`
           -- (mart_legal_edges.sql): normativa + atti_api + gu.
           SELECT 1 FROM (
-              SELECT urn AS id FROM read_parquet('{support.normativa.path}') WHERE is_current AND NULLIF(urn, '') IS NOT NULL
-              UNION ALL SELECT urn AS id FROM read_parquet('{support.atti_api.path}') WHERE NULLIF(urn, '') IS NOT NULL
-              UNION ALL SELECT COALESCE(NULLIF(urn_normattiva, ''), 'gu:' || id) AS id FROM read_parquet({support.gu_acts.outputs}, union_by_name = true)
+              SELECT urn AS id FROM read_parquet('{support.normativa.path}') WHERE NULLIF(urn, '') IS NOT NULL
+              UNION ALL SELECT COALESCE(NULLIF(urn_normattiva, ''), 'gu:' || id) AS id FROM read_parquet('{support.gu_normativi.path}')
               UNION ALL SELECT id FROM nodes_catalogo
           ) n
           WHERE n.id LIKE 'urn:nir:stato:decreto.legge:%'
@@ -883,31 +818,19 @@ nodes_ue AS (
         NULL::BIGINT AS length_words,
         d.celex AS celex,
         NULL::VARCHAR AS codice_redazionale,
-        CASE
-            WHEN d.in_vigore THEN 'vigente'
-            WHEN d.in_vigore = FALSE THEN 'abrogato'
-            ELSE NULL
-        END AS stato,
+        d.stato,
         NULL::VARCHAR AS materia,
         NULL::INTEGER AS qualita_score,
         NULL::INTEGER AS sunsetting_score
     FROM read_parquet('{support.direttive_ue.path}') d
-    WHERE d.stato = 'risolto'
-      AND NULLIF(d.celex, '') IS NOT NULL
+    WHERE NULLIF(d.celex, '') IS NOT NULL
 ),
 
 all_nodes AS (
     SELECT * FROM normativa
-    -- atti_api prima di gu: stesso URN può arrivare da entrambi (atto fuori
-    -- collezione IC); vince la riga del corpus, che porta stato e materia.
-    UNION ALL
-    SELECT * FROM nodes_atti_api WHERE id NOT IN (SELECT id FROM normativa)
-    -- catalogo dopo atti_api: un atto citato che ha già il nodo `atti_api`
-    -- non deve produrre un secondo nodo.
     UNION ALL
     SELECT * FROM nodes_catalogo
     WHERE id NOT IN (SELECT id FROM normativa)
-      AND id NOT IN (SELECT id FROM nodes_atti_api)
     UNION ALL
     SELECT * FROM nodes_articoli WHERE id NOT IN (SELECT id FROM normativa)
     UNION ALL
@@ -917,7 +840,6 @@ all_nodes AS (
     UNION ALL
     SELECT * FROM nodes_gu
     WHERE id NOT IN (SELECT id FROM normativa)
-      AND id NOT IN (SELECT id FROM nodes_atti_api)
       AND id NOT IN (SELECT id FROM nodes_catalogo)
     UNION ALL
     SELECT * FROM nodes_senato WHERE id NOT IN (SELECT id FROM normativa)
@@ -1027,17 +949,12 @@ SELECT
     materia,
     qualita_score,
     sunsetting_score,
-    CAST(a.eiv AS VARCHAR) AS eiv,
+    nm.eiv,
     COALESCE(
-        nf.vigenza_fonte,
-        -- atti fuori collezione IC (fetch dettaglio-atto-urn): non passano dal
-        -- clean → nessun `vigenza_fonte` upstream; valore dedicato.
-        CASE
-            WHEN n.collezione = 'Normattiva API' THEN 'atti_api'
-            -- direttive UE: `stato` da `in_vigore` di Cellar, non dalla
-            -- vigenza italiana (source='normativa').
-            WHEN n.source = 'ue' THEN 'cellar'
-        END
+        nm.vigenza_fonte,
+        -- direttive UE: `stato` da `in_vigore` di Cellar, non dalla
+        -- vigenza italiana (source='normativa').
+        CASE WHEN n.source = 'ue' THEN 'cellar' END
     ) AS vigenza_fonte,
     -- Provenance/assertion: additiva, conservativa, mai `verified` in automatico.
     CASE
@@ -1087,8 +1004,7 @@ SELECT
     'unreviewed' AS review_status,
     NULL::VARCHAR AS snapshot_id
 FROM all_nodes n
-LEFT JOIN akn_meta a ON n.id = a.fonte_urn
-LEFT JOIN normativa_fonte nf ON n.id = nf.urn
+LEFT JOIN normativa_meta nm ON n.id = nm.urn
 -- Ordinamento fisico: DuckDB scrive i row group in ordine di tabella e ne
 -- registra min/max. Le query MCP filtrano per id (nodi) e source_id (archi):
 -- con i parquet ordinati il row-group pruning salta la maggior parte del file

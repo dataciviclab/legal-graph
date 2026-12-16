@@ -42,70 +42,57 @@ dataset:
 # Nessuna sezione raw/clean: mart-only compose.
 
 support:
-  # -- italia-corpus (clean GCS -- layer toolkit IC) ----------------
+  # -- italia-corpus (mart consumer, contratti 2026-12) ------------
+  # `mart_lg_atti`: una riga per URN corrente (corpus + atti_api), con i
+  # metadati che il grafo pubblica sui nodi.
   - name: normativa
     type: external
     repo: italia-corpus
     slug: normativa
-    layer: clean
+    layer: mart
+    table: mart_lg_atti
     years: [2026]
-  # `riferimenti` clean non è più un support: i nodi catalogo usano il mart
-  # URN (stessa sorgente degli edge `riferimento`), così i due non divergono.
-  # Contratto URN-based (fonte_urn, bersaglio_urn, rel_type, peso, ...):
-  # edges_riferimenti e edges_abro fanno join esatto sui nodi, senza
-  # normalizzazione URN nel compose.
+  # `mart_lg_relazioni`: unifica riferimenti+AKN tipizzate; sostituisce
+  # mart_riferimenti_urn, clean `riferimenti` e clean `akn_relations`.
   - name: riferimenti_urn
     type: external
     repo: italia-corpus
     slug: riferimenti
     layer: mart
-    table: mart_riferimenti_urn
+    table: mart_lg_relazioni
     years: [2026]
-  # Direttive UE citate: identità CELEX + misure nazionali (italia-corpus).
-  # Nodi `celex:*`; le due grafie URN di Normattiva collassano sullo stesso nodo.
+  # Direttive UE risolte: identità CELEX + stato normalizzato.
   - name: direttive_ue
     type: external
     repo: italia-corpus
     slug: direttive_ue
-    layer: clean
-    years: [2026]
-  # Citazioni costituzionali: archi `origine='costituzione'` nel clean di
-  # `riferimenti` (fold 2026-11). Il target non è un atto: `bersaglio_id`
-  # porta `costituzione:art:N`, `bersaglio_urn` è vuota.
-  - name: riferimenti_clean
-    type: external
-    repo: italia-corpus
-    slug: riferimenti
-    layer: clean
-    years: [2026]
-  # repeal/substitution AKN (URN→URN); le abroga regex arrivano dal mart
-  # riferimenti_urn, non più da un parquet derivato (2026-11)
-  - name: akn_relations
-    type: external
-    repo: italia-corpus
-    slug: akn_relations
-    layer: clean
-    years: [2026]
-  # EIV (entrata in vigore effettiva) per colonne nodi
-  - name: akn_act_meta
-    type: external
-    repo: italia-corpus
-    slug: akn_act_meta
-    layer: clean
+    layer: mart
+    table: mart_lg_direttive
     years: [2026]
 
-  # -- gu-monitor (clean su GCS, via registry) -----------------------
-  # 2024-2026: serve l'esito formale delle conversioni (#91). I nodi GU
-  # restano pochi perché `nodes_gu` prende solo le righe con URN (~230/anno);
-  # le altre non diventano nodi.
-  - name: gu_acts
+  # -- gu-monitor (mart su GCS, via registry) -----------------------
+  # Due contratti piccoli invece del clean multi-anno (100.705 righe):
+  # - gu_normativi: nodi GU dell'anno corrente (solo righe con URN)
+  # - gu_conversioni: esito formale delle conversioni DL (2024-2026), mart
+  #   multi-anno flat di `gu_atti`; `uri` esplicita perché il resolver
+  #   external di toolkit cerca ancora il layout per-anno (mart_parquet).
+  - name: gu_normativi
     type: external
     repo: gu-monitor
     slug: gu_atti
-    layer: clean
-    years: [2024, 2025, 2026]
+    layer: mart
+    table: mart_normativi_urn
+    years: [2026]
+  - name: gu_conversioni
+    type: external
+    repo: gu-monitor
+    slug: gu_atti
+    layer: mart
+    table: mart_conversioni_dl
+    uri: "https://storage.googleapis.com/dataciviclab-mart/gu-monitor/gu_atti/mart_conversioni_dl.parquet"
+    years: [2026]
 
-  # -- costituzione-italiana (GCS clean) ----------------------------
+  # -- costituzione-italiana (GCS) -----------------------------------
   - name: articoli_costituzione
     type: external
     repo: costituzione-italiana
@@ -118,11 +105,14 @@ support:
     slug: revisioni_costituzionali
     layer: clean
     years: [2026]
+  # Metadati delle pronunce: 0,2 MB invece dei 94 MB del clean (epigrafe,
+  # testo e dispositivo non servono al grafo; il testo sta in legal-texts).
   - name: pronunce_corte_costituzionale
     type: external
     repo: costituzione-italiana
     slug: pronunce_corte_costituzionale
-    layer: clean
+    layer: mart
+    table: mart_pronunce
     years: [2026]
   # Massime (clean): vive nel dataset fratello `legal-texts` (testi+massime).
   # Qui restano solo i mart esplosi, che servono agli edge.
@@ -155,30 +145,25 @@ support:
     slug: atti_promovimento_corte_costituzionale
     layer: clean
     years: [2026]
-  # Atti fetchati singolarmente via Normattiva API (dettaglio-atto-urn).
-  # Leggi ordinarie non in collezioni ZIP. Produce nodi con vigenza reale.
-  # Generato da: python -m lab_tools.fetch_urn_acts (italia-corpus)
-  - name: atti_api
-    type: external
-    repo: italia-corpus
-    slug: atti_api
-    layer: clean
-    years: [2026]
-  # Catalogo ufficiale Normattiva (~205k atti): serve ai nodi "catalogo" per
-  # gli atti citati che non sono nelle collezioni. Solo metadati, nessun testo.
+  # Catalogo ufficiale Normattiva (~205k atti): nodi "catalogo" per gli atti
+  # citati fuori corpus. Mart slim (fuori corpus, URN unica).
   - name: atti_index
     type: external
     repo: italia-corpus
     slug: atti_index
-    layer: clean
+    layer: mart
+    table: mart_lg_catalogo
     years: [2026]
 
-  # -- senato-akn (GCS clean -- file grandi) -----------------------
+  # -- senato-akn (GCS mart: contratti snelli) ---------------------
+  # Metadati per documento del corpus (stesso grano del clean, senza
+  # text_integrale): 0,65 MB invece dei 32 MB del clean.
   - name: senato_corpus
     type: external
     repo: senato-akn
     slug: senato_corpus
-    layer: clean
+    layer: mart
+    table: mart_documenti
     years: [2026]
   # Grano emendamento (legislatura, fase, emend_id), dedup e testo integrale
   # già risolti dal produttore: 28 MB invece dei 197 MB del clean, e la
@@ -190,11 +175,16 @@ support:
     layer: mart
     table: mart_emendamenti
     years: [2026]
+  # Una riga per intervento (dedup delle copie del resoconto sotto più
+  # directory Atto, PK legislatura+document_id+senatore_id+ordine) con
+  # anteprima ≤240 char, senza text_intervento: 7 MB e 126k righe invece
+  # dei 92 MB/372k del clean.
   - name: senato_dibattito
     type: external
     repo: senato-akn
     slug: senato_dibattito
-    layer: clean
+    layer: mart
+    table: mart_interventi
     years: [2026]
 
   # -- open-politica: dimensione persona (Camera + Senato, Repubblica 13-19)
@@ -211,8 +201,9 @@ support:
   # Chiave canonica `atto_id`: senato:{id_ddl} · camera:{legislatura}:{id_ddl}.
   # L'id_ddl Camera si ripete tra legislature (6.328 valori su 7.614): senza
   # la legislatura 34.315 atti collassano su 7.614 nodi.
-  # Due support puntano allo stesso dataset `atti` (3 mart): la forma
-  # repo+slug+layer=mart richiede `table:` quando i mart sono più di uno.
+  # tre supporti puntano allo stesso dataset `atti` (4 mart: atti, dl,
+  # dl_anno, fasi_ddl): la forma repo+slug+layer=mart richiede `table:`
+  # quando i mart sono più di uno.
   # ⚠️ Con `table:` esplicito il toolkit NON valida lo slug nel registry del
   # produttore: se `atti` non è ancora registrato costruisce in silenzio
   # https://…/mart/atti/{year}/… (senza il prefisso `open-politica/`).
@@ -232,43 +223,33 @@ support:
     layer: mart
     table: mart_dl
     years: [2026]
-  # -- open-politica multi-anno (legislature 13-19) ----------------
-  # SQL usa {support.NAME.outputs} (lista URL) + union_by_name
-  - name: senato_ddl
+  # fase DDL → atto Senato: chiave del bridge emendamento (senato-akn).
+  # Sostituisce la lettura delle 7 partizioni clean di `senato_ddl`.
+  - name: fasi_ddl
     type: external
     repo: open-politica
-    slug: senato_ddl
-    layer: clean
-    years: [13, 14, 15, 16, 17, 18, 19]
-  # camera_ddl non è più un support: i nodi Camera arrivano da `atti`
-  # (chiave `camera:{legislatura}:{id_ddl}`). Il label pubblicato
-  # `source = 'camera_ddl'` resta invariato per i consumer.
-  - name: camera_leggi
-    type: external
-    repo: open-politica
-    slug: camera_leggi
-    layer: clean
-    years: [13, 14, 15, 16, 17, 18, 19]
-  # -- open-politica ponti persona/atto (PR #41/#42) ---------------
-  - name: senato_relatori
-    type: external
-    repo: open-politica
-    slug: senato_relatori
-    layer: clean
+    slug: atti
+    layer: mart
+    table: mart_fasi_ddl
     years: [2026]
-  - name: senato_firmatari
+  # Relazioni parlamentari canoniche (firmatario/relatore/vota) e nodi
+  # votazione: sostituiscono i 5 clean delle relazioni + `camera_leggi`.
+  - name: relazioni_parlamentari
     type: external
     repo: open-politica
-    slug: senato_firmatari
-    layer: clean
-    years: [13, 14, 15, 16, 17, 18, 19]
-  - name: camera_firmatari
+    slug: relazioni_parlamentari
+    layer: mart
+    table: mart_relazioni_parlamentari
+    years: [2026]
+  - name: votazioni_senato
     type: external
     repo: open-politica
-    slug: camera_firmatari
-    layer: clean
-    years: [13, 14, 15, 16, 17, 18, 19]
+    slug: relazioni_parlamentari
+    layer: mart
+    table: mart_votazioni_senato
+    years: [2026]
   # -- open-politica: anagrafica deputati (tutte le legislature) -----
+  # (ancora clean: nodi persona di fallback fuori perimetro 13-19)
   - name: camera_deputati_legislature
     type: external
     repo: open-politica
@@ -285,29 +266,18 @@ support:
   # -- open-politica: anagrafica senatori Leg 13-19 (issue #24) ----
   # `senato_anagrafica` non è più un support: identità e nomi arrivano
   # da `persone` (una sola sorgente per le persone).
-  # -- open-politica: votazioni Senato x DDL (PR #41) --------------
-  - name: senato_votazioni_oggetto
-    type: external
-    repo: open-politica
-    slug: senato_votazioni_oggetto
-    layer: clean
-    years: [2026]
-  # -- open-politica: relatori Camera con chiave atto (OP #62) ----
-  - name: camera_relatori
-    type: external
-    repo: open-politica
-    slug: camera_relatori
-    layer: clean
-    years: [16, 17, 18, 19]
   # -- open-politica: DL identificati da `atti` (dl_numero/dl_anno) -----
   # (compose/decreti-legge assorbito in open-politica `atti`, 2026-11)
 
   # -- costituzione-italiana: iter revisioni Cost. (PR #21) -------
+  # Compose cross-dominio di costituzione (revisioni × open-politica mart);
+  # LG consuma il mart slim, non il clean.
   - name: iter_costituzionale
     type: external
     repo: costituzione-italiana
     slug: iter_costituzionale
-    layer: clean
+    layer: mart
+    table: mart_iter_ddl
     years: [2026]
 
 mart:

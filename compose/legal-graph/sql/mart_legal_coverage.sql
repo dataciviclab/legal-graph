@@ -28,16 +28,17 @@
 -- inventare un denominatore.
 
 -- Denominatore e numeratore nello **stesso spazio di chiavi**: il mart
--- `mart_riferimenti_urn` è già al grain (fonte_urn, bersaglio_urn, rel_type),
--- lo stesso che usa `edges_riferimenti`. Prima del 2026-11 il denominatore
--- contava coppie su filename: rapportarlo agli edge URN non misurava la
--- stessa cosa (i due spazi divergevano con la canonicalizzazione).
+-- `mart_lg_relazioni` è già al grain (fonte_urn, bersaglio_urn, rel_type,
+-- origine), lo stesso che usa `edges_riferimenti`. Le righe `in_nota` (note
+-- redazionali GU) sono escluse anche qui: il funnel misura le citazioni nel
+-- testo, come gli edge pubblicati (#115).
 WITH rif AS (
     SELECT
         count(*) AS upstream_rows,
         count(DISTINCT (fonte_urn, bersaglio_urn)) AS natural_pairs
     FROM stg_riferimenti
     WHERE rel_type = 'citation'
+      AND NOT in_nota
 ),
 
 -- Abroga regex: coppie URN dal mart (`rel_type='abroga'`); la risoluzione
@@ -48,21 +49,19 @@ abro_raw AS (
         count(DISTINCT (fonte_urn, bersaglio_urn)) AS natural_pairs
     FROM stg_riferimenti
     WHERE rel_type = 'abroga'
+      AND NOT in_nota
 ),
 
 ddl_legge AS (
     -- Una legge può comparire sia come DDL Senato sia come legge Camera:
     -- upstream_rows conta le righe, natural_pairs gli URN distinti.
+    -- Dal 2026-12 il denominatore è il mart canonico `atti` di open-politica.
     SELECT
         count(*) AS upstream_rows,
         count(DISTINCT urn) AS natural_pairs
     FROM (
         SELECT urn_normattiva AS urn
-        FROM read_parquet({support.senato_ddl.outputs}, union_by_name = true)
-        WHERE NULLIF(urn_normattiva, '') IS NOT NULL
-        UNION ALL
-        SELECT urn_normattiva AS urn
-        FROM read_parquet({support.camera_leggi.outputs}, union_by_name = true)
+        FROM read_parquet('{support.atti.path}')
         WHERE NULLIF(urn_normattiva, '') IS NOT NULL
     )
 ),
@@ -109,18 +108,18 @@ funnel AS (
             'italia-corpus.riferimenti__mart_riferimenti_urn',
             (SELECT upstream_rows FROM rif),
             (SELECT natural_pairs FROM rif),
-            'Denominatore = coppie URN del mart (`rel_type=citation`): stesso spazio di chiavi degli edge. Si perde per guardia temporale e per target senza nodo (direttive UE, URN ambigui/malformati). Il clean filename-based resta solo per i mart analitici.'
+            'Denominatore = coppie URN del mart `mart_lg_relazioni` (`rel_type=citation`, escluse le note redazionali `in_nota`): stesso spazio di chiavi degli edge. Si perde per guardia temporale e per target senza nodo (direttive UE, URN ambigui/malformati).'
         ),
         (
             'abroga',
-            'italia-corpus.riferimenti(mart, rel_type=abroga: regex + akn)',
+            'italia-corpus.riferimenti__mart_lg_relazioni (rel_type=abroga: regex + akn)',
             (SELECT upstream_rows FROM abro_raw),
             (SELECT natural_pairs FROM abro_raw),
             'Regex (abrogations_raw) e AKN repeal (lifecycle) arrivano entrambi dal mart URN: la risoluzione e la guardia vivono in IC. `origine` distingue l''estrattore. Si perde per target senza nodo e guardia temporale.'
         ),
         (
             'diventa_legge',
-            'open-politica.senato_ddl + camera_leggi',
+            'open-politica.atti(mart)',
             (SELECT upstream_rows FROM ddl_legge),
             (SELECT natural_pairs FROM ddl_legge),
             'Solo DDL/leggi con urn_normattiva: il resto non è collegabile perché l''atto non è nel corpus normativa.'
@@ -158,11 +157,23 @@ funnel AS (
 -- Replica i filtri di `edges_riferimenti` (nodo + guardia temporale): è una
 -- misura, non una logica. Se cambi quei filtri là, aggiorna anche qui.
 rif_pairs AS (
+    -- La classe si misura sulle **coppie distinte** (fonte, bersaglio), come
+    -- `natural_pairs`: il mart relazioni ha righe separate per origine/
+    -- rel_type_fonte (regex vs AKN), mentre un edge `riferimento` è per coppia.
     SELECT
-        r.fonte_urn, r.bersaglio_urn, r.bersaglio_celex, r.esito,
-        r.fonte_anno, r.fonte_anno_espressione, r.bersaglio_anno, r.da_regex, r.peso
-    FROM stg_riferimenti r
-    WHERE r.rel_type = 'citation'
+        fonte_urn,
+        bersaglio_urn,
+        MIN(bersaglio_celex) AS bersaglio_celex,
+        MIN(esito) AS esito,
+        MAX(fonte_anno) AS fonte_anno,
+        MAX(fonte_anno_espressione) AS fonte_anno_espressione,
+        MAX(bersaglio_anno) AS bersaglio_anno,
+        BOOL_OR(da_regex) AS da_regex,
+        MAX(peso) AS peso
+    FROM stg_riferimenti
+    WHERE rel_type = 'citation'
+      AND NOT in_nota
+    GROUP BY 1, 2
 ),
 
 rif_class AS (
@@ -220,9 +231,9 @@ all_edges AS (
         -- sono etichettati.
         count(*) FILTER (WHERE is_formulaic) AS formulaic_edges,
         count(*) FILTER (WHERE is_reading_clause) AS reading_clause_edges,
-        -- evidenza assente (`akn:ref`): segnaposto delle citation AKN senza
-        -- contesto, target 0 quando italia-corpus#109 popola il contesto AKN.
-        -- Dal 2026-11 include le citation fuori corpus (emesse con URN).
+        -- evidenza assente: segnaposto `akn:ref:snippet-missing` (o legacy
+        -- `akn:ref`) delle citation AKN senza contesto; target 0 quando il
+        -- contesto AKN è popolato (#109).
         count(*) FILTER (WHERE evidence_kind = 'missing') AS missing_evidence_edges
     FROM mart_legal_edges
     GROUP BY relation

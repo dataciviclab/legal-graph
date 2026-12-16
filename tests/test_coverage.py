@@ -207,7 +207,8 @@ class TestFunnel:
             # `repeal` AKN (prima letti da akn_relations), quindi regex + AKN
             # arrivano dalla stessa sorgente e deduplicati = 69.385.
             ("abroga", 69_385),
-            ("diventa_legge", 7_478),
+            # 2026-12: `mart_atti` aggiornato (URN su 5.657 atti al 2026-12-16).
+            ("diventa_legge", 5_657),
             # 2026-12: denominatore = mart a grano emendamento (dedup upstream),
             # non più i documenti del clean (758.852 → 563.641 righe).
             ("emendamento", 563_641),

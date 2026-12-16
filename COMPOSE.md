@@ -24,7 +24,8 @@ Nodi, archi e tabelle derivate da rete (GitHub raw / GCS HTTPS), senza clonare i
 
 **`legal_texts` (testi e massime).** `mart_legal_texts` + `mart_legal_massime`
 sono 88 MB su 198 MB del compose e non leggono nodi o archi: dipendono solo
-dai clean di costituzione-italiana. Da soli valgono 5,8 s e **1,64 GB** di
+dai mart consumer di costituzione-italiana (`mart_pronunce_testi`,
+`mart_massime_preview`). Da soli valgono 5,8 s e **1,64 GB** di
 picco (massime: 2,0 s e 0,38 GB), il maggiore contributo singolo al picco di
 `run-graph` (2,37 GB). Isolarli rende il grafo costruibile su macchine da
 4 GB e non ripubblica 88 MB a ogni fix di SQL del grafo. `make run` li
