@@ -31,14 +31,14 @@ WITH massime_norme_dated AS (
 akn_locator AS (
     SELECT
         fonte_urn,
-        target_urn,
-        rel_type,
+        bersaglio_urn AS target_urn,
+        rel_type_fonte AS rel_type,
         array_to_string(list_sort(list(DISTINCT trim(loc))), ',') AS locators
     FROM (
         SELECT
             fonte_urn,
-            target_urn,
-            rel_type,
+            bersaglio_urn,
+            rel_type_fonte,
             unnest(string_split(
                 COALESCE(
                     NULLIF(articolo, ''),
@@ -50,33 +50,18 @@ akn_locator AS (
                 ),
                 ','
             )) AS loc
-        FROM read_parquet('{support.akn_relations.path}')
+        FROM stg_riferimenti
+        WHERE rel_type_fonte <> ''
     )
     WHERE trim(loc) <> ''
     GROUP BY 1, 2, 3
 ),
-urn_lookup AS (
-    SELECT * FROM (
-        SELECT
-            filename,
-            urn,
-            ROW_NUMBER() OVER (PARTITION BY filename ORDER BY urn) AS _rn
-        FROM read_parquet('{support.normativa.path}')
-        WHERE NULLIF(urn, '') IS NOT NULL
-    ) WHERE _rn = 1
-),
 
--- Identità degli atti normativi: la prende dai **nodi**, non dal clean.
--- `mart_legal_nodes` ha già tipo/oggetto/numero/anno per URN (corpus e
--- `atti_api`, che `nodes_atti_api` pubblica con source='normativa'), quindi
--- questa CTE non ri-deriva nulla. Verificato: con il clean `attua_delega`
--- produceva 2.042 coppie (4.165 righe per le espressioni duplicate) e con i
--- nodi 2.042 coppie distinte, 0 perse / 0 aggiunte; l'euristica titolo 472/472.
---
--- Eccezione voluta: `urn_lookup` (filename→URN per `cita_costituzione`) resta
--- sul clean. `nodes` espone solo l'espressione `is_current`; usando i nodi si
--- perdono 12 coppie su 6.030 (0,2%) perché la citazione viene da uno snapshot
--- non corrente. Lì la sorgente completa serve davvero.
+-- Identità degli atti normativi: la prende dai **nodi**, non da un clean.
+-- `mart_lg_atti` alimenta `nodes` con source='normativa' (corpus + atti_api)
+-- e `mart_legal_nodes` ha già tipo/oggetto/numero/anno per URN: questa CTE
+-- non ri-deriva nulla. Le citation leggono già `stg_riferimenti` (mart
+-- `mart_lg_relazioni`), non serve più un lookup filename→URN.
 normativa_types AS (
     SELECT
         id AS urn,
@@ -103,9 +88,9 @@ urn_aliases AS (
     -- questo file è stata rimossa il 2026-11: una sola fonte di verità.
 ),
 
--- Citation: `mart_riferimenti_urn` porta già la URN canonica su entrambi i
--- lati (normalizzazione in italia-corpus). Qui join esatto sui nodi: nessuna
--- chiave annuale duplicata nel compose.
+-- Citation: `stg_riferimenti` (mart `mart_lg_relazioni`) porta già la URN
+-- canonica su entrambi i lati (normalizzazione in italia-corpus). Qui join
+-- esatto sui nodi: nessuna chiave annuale duplicata nel compose.
 edges_riferimenti AS (
     SELECT
         r.fonte_urn AS source_id,
@@ -123,6 +108,7 @@ edges_riferimenti AS (
     JOIN mart_legal_nodes n
       ON n.id = COALESCE('celex:' || NULLIF(r.bersaglio_celex, ''), ua.node_id, r.bersaglio_urn)
     WHERE r.rel_type = 'citation'
+      AND NOT r.in_nota
       -- Temporal guard: un atto non può riferire un atto pubblicato dopo di
       -- esso (tolleranza 1 anno). L'eccezione per gli edge regex deboli
       -- (peso < 5) resta: anni anomali lì sono rumore di metadati.
@@ -138,23 +124,23 @@ edges_riferimenti AS (
 ),
 
 edges_citazioni AS (
+    -- Citazioni della Costituzione dal mart relazioni IC (`rel_type =
+    -- cita_costituzione`): fonte_urn già risolta (niente lookup filename→URN).
+    -- Le note redazionali GU restano fuori dagli archi di citazione (#115).
     SELECT
-        COALESCE(lu.urn, 'file:' || regexp_extract(c.fonte_filename, '/([^/]+)$', 1)) AS source_id,
+        r.fonte_urn AS source_id,
         'cita_costituzione' AS relation,
-        c.bersaglio_id AS target_id,
+        r.bersaglio_id AS target_id,
         1 AS weight,
-        c.fonte_anno AS source_year,
+        r.fonte_anno AS source_year,
         NULL::INTEGER AS target_year,
-        LEFT(c.contesto, 200) AS evidence
-    FROM read_parquet('{support.riferimenti_clean.path}') c
-    LEFT JOIN urn_lookup lu
-      ON regexp_extract(c.fonte_filename, '/([^/]+)$', 1) = lu.filename
-    WHERE c.origine = 'costituzione'
-      AND c.bersaglio_id IS NOT NULL
-      -- Guardrail: la Costituzione ha 139 articoli. Oggi la fonte è pulita
-      -- (max 139, 0 righe fuori range), il filtro evita che un drift upstream
-      -- crei target inesistenti in silenzio.
-      AND TRY_CAST(regexp_extract(c.bersaglio_id, ':art:([0-9]+)$', 1) AS INTEGER) BETWEEN 1 AND 139
+        LEFT(r.contesto, 200) AS evidence
+    FROM stg_riferimenti r
+    WHERE r.rel_type = 'cita_costituzione'
+      AND NOT r.in_nota
+      AND NULLIF(r.bersaglio_id, '') IS NOT NULL
+      -- Guardrail: la Costituzione ha 139 articoli.
+      AND TRY_CAST(regexp_extract(r.bersaglio_id, ':art:([0-9]+)$', 1) AS INTEGER) BETWEEN 1 AND 139
 ),
 
 -- Lookup: mappa (norma_codice, numero, anno) dalle massime Corte → URN ID.
@@ -284,59 +270,31 @@ edges_promovimento AS (
     WHERE TRY_CAST(parametro_articolo AS INTEGER) BETWEEN 1 AND 139
 ),
 
-edges_senato AS (
+edges_diventa_legge AS (
     SELECT
-        'senato:' || CAST(s.id_ddl AS VARCHAR) AS source_id,
+        a.atto_id AS source_id,
         'diventa_legge' AS relation,
-        s.urn_normattiva AS target_id,
+        a.urn_normattiva AS target_id,
         1 AS weight,
-        YEAR(s.data_presentazione) AS source_year,
-        YEAR(s.data_legge) AS target_year,
-        s.titolo_breve AS evidence
-    FROM read_parquet({support.senato_ddl.outputs}, union_by_name = true) s
-    WHERE NULLIF(s.urn_normattiva, '') IS NOT NULL
-      AND s.id_ddl IS NOT NULL
+        CAST(YEAR(a.data) AS INTEGER) AS source_year,
+        CAST(YEAR(a.data_legge) AS INTEGER) AS target_year,
+        COALESCE(a.titolo_breve, a.titolo) AS evidence
+    FROM read_parquet('{support.atti.path}') a
+    WHERE NULLIF(a.urn_normattiva, '') IS NOT NULL
       AND EXISTS (
           SELECT 1 FROM mart_legal_nodes n
-          WHERE n.id = 'senato:' || CAST(s.id_ddl AS VARCHAR)
+          WHERE n.id = a.atto_id
       )
       AND EXISTS (
           SELECT 1 FROM mart_legal_nodes n
-          WHERE n.id = s.urn_normattiva
-      )
-),
-
-edges_camera_leggi AS (
-    SELECT
-        'camera:' || CAST(l.legislatura AS VARCHAR) || ':' || CAST(l.ddl_numero AS VARCHAR) AS source_id,
-        'diventa_legge' AS relation,
-        l.urn_normattiva AS target_id,
-        1 AS weight,
-        l.anno AS source_year,
-        l.anno AS target_year,
-        l.titolo AS evidence
-    FROM read_parquet({support.camera_leggi.outputs}, union_by_name = true) l
-    WHERE NULLIF(l.urn_normattiva, '') IS NOT NULL
-      AND l.ddl_numero IS NOT NULL
-      AND EXISTS (
-          SELECT 1 FROM mart_legal_nodes n
-          WHERE n.id = 'camera:' || CAST(l.legislatura AS VARCHAR) || ':' || CAST(l.ddl_numero AS VARCHAR)
-      )
-      AND EXISTS (
-          SELECT 1 FROM mart_legal_nodes n
-          WHERE n.id = l.urn_normattiva
+          WHERE n.id = a.urn_normattiva
       )
 ),
 
 ddl_lookup AS (
-    SELECT * FROM (
-        SELECT
-            id_ddl,
-            'senato:' || CAST(id_ddl AS VARCHAR) AS resolved_id,
-            ROW_NUMBER() OVER (PARTITION BY id_ddl ORDER BY legislatura DESC) AS _rn
-        FROM read_parquet({support.senato_ddl.outputs}, union_by_name = true)
-        WHERE id_ddl IS NOT NULL
-    ) WHERE _rn = 1
+    SELECT id_ddl, atto_id AS resolved_id
+    FROM read_parquet('{support.atti.path}')
+    WHERE ramo = 'senato' AND id_ddl IS NOT NULL
 ),
 
 edges_corpus AS (
@@ -375,7 +333,7 @@ ddl_fase AS (
         fase,
         -- 11 fasi hanno più di un id_ddl: scelta deterministica
         MIN(id_ddl) AS id_ddl
-    FROM read_parquet({support.senato_ddl.outputs}, union_by_name = true)
+    FROM read_parquet('{support.fasi_ddl.path}')
     WHERE id_ddl IS NOT NULL AND NULLIF(fase, '') IS NOT NULL
     GROUP BY 1, 2
 ),
@@ -419,8 +377,12 @@ edges_emend AS (
 ),
 
 edges_dib AS (
+    -- Stesso id canonico di `nodes_dib` (chiave del produttore):
+    -- legislatura + document_id + senatore_id + ordine_intervento.
     SELECT
-        'senato:dib:' || CAST(senatore_id AS VARCHAR) || ':' || CAST(data_seduta AS VARCHAR) || ':' || CAST(ordine_intervento AS VARCHAR) AS source_id,
+        'senato:dib:' || legislatura || ':' || document_id || ':'
+            || CAST(senatore_id AS VARCHAR) || ':'
+            || CAST(ordine_intervento AS VARCHAR) AS source_id,
         'intervento' AS relation,
         'senatore:' || CAST(senatore_id AS VARCHAR) AS target_id,
         1 AS weight,
@@ -429,6 +391,8 @@ edges_dib AS (
         nome_oratore AS evidence
     FROM read_parquet('{support.senato_dibattito.path}')
     WHERE senatore_id IS NOT NULL
+      AND NULLIF(document_id, '') IS NOT NULL
+      AND NULLIF(legislatura, '') IS NOT NULL
 ),
 
 -- Heuristica documentata: D.Lgs che referenzia leggi con "Delega al Governo"
@@ -518,6 +482,7 @@ edges_abro AS (
     JOIN mart_legal_nodes ns ON ns.id = r.fonte_urn
     JOIN mart_legal_nodes nt ON nt.id = r.bersaglio_urn
     WHERE r.rel_type = 'abroga'
+      AND NOT r.in_nota
       -- Dal 2026-11 il mart porta anche i `repeal` AKN (origine='akn'), non
       -- più letti da `akn_relations`: la CTE `edges_akn_abroga` è stata
       -- rimossa. Per l'abrogazione contano gli anni degli **atti** (i nodi
@@ -532,65 +497,66 @@ edges_abro AS (
       AND r.fonte_urn IS DISTINCT FROM r.bersaglio_urn
 ),
 
--- Substitution AKN: atto sostituisce porzione di altro atto (URN→URN)
+-- Relazioni AKN tipizzate dal mart consumer IC (`mart_lg_relazioni`):
+-- `sostituisce`, `modifica`, split/join/renumbering; `rel_type_fonte` conserva
+-- il tipo AKN originale e `origine='akn'` distingue le righe dai regex.
 edges_akn_sost AS (
     SELECT
         a.fonte_urn AS source_id,
         'sostituisce' AS relation,
-        a.target_urn AS target_id,
+        a.bersaglio_urn AS target_id,
         1 AS weight,
         ns.anno AS source_year,
         nt.anno AS target_year,
-        'akn:' || a.origin AS evidence
-    FROM read_parquet('{support.akn_relations.path}') a
+        'akn:' || a.rel_type_fonte AS evidence
+    FROM stg_riferimenti a
     JOIN mart_legal_nodes ns ON ns.id = a.fonte_urn
-    JOIN mart_legal_nodes nt ON nt.id = a.target_urn
-    WHERE a.rel_type = 'substitution'
+    JOIN mart_legal_nodes nt ON nt.id = a.bersaglio_urn
+    WHERE a.rel_type = 'sostituisce'
+      AND a.origine = 'akn'
       AND NULLIF(a.fonte_urn, '') IS NOT NULL
-      AND NULLIF(a.target_urn, '') IS NOT NULL
-      AND a.fonte_urn != a.target_urn
+      AND NULLIF(a.bersaglio_urn, '') IS NOT NULL
+      AND a.fonte_urn != a.bersaglio_urn
       AND (ns.anno IS NULL OR nt.anno IS NULL OR ns.anno >= nt.anno)
 ),
 
--- Split/join/renumbering AKN: successioni strutturali oltre repeal/substitution
 edges_akn_modifiche AS (
     SELECT
         a.fonte_urn AS source_id,
         a.rel_type AS relation,
-        a.target_urn AS target_id,
+        a.bersaglio_urn AS target_id,
         1 AS weight,
         ns.anno AS source_year,
         nt.anno AS target_year,
-        'akn:' || a.origin AS evidence
-    FROM read_parquet('{support.akn_relations.path}') a
+        'akn:' || a.rel_type_fonte AS evidence
+    FROM stg_riferimenti a
     JOIN mart_legal_nodes ns ON ns.id = a.fonte_urn
-    JOIN mart_legal_nodes nt ON nt.id = a.target_urn
+    JOIN mart_legal_nodes nt ON nt.id = a.bersaglio_urn
     WHERE a.rel_type IN ('split', 'join', 'renumbering')
+      AND a.origine = 'akn'
       AND NULLIF(a.fonte_urn, '') IS NOT NULL
-      AND NULLIF(a.target_urn, '') IS NOT NULL
-      AND a.fonte_urn != a.target_urn
+      AND NULLIF(a.bersaglio_urn, '') IS NOT NULL
+      AND a.fonte_urn != a.bersaglio_urn
       AND (ns.anno IS NULL OR nt.anno IS NULL OR ns.anno >= nt.anno)
 ),
 
--- Modifica AKN: atto che inserisce disposizioni in un altro atto.
--- rel_type 'insertion' e' act-level (URN→URN); solo coppie con entrambi
--- i nodi nel grafo (Fase 0 gap plan, 2026-10-17).
 edges_akn_modifica AS (
     SELECT
         a.fonte_urn AS source_id,
         'modifica' AS relation,
-        a.target_urn AS target_id,
+        a.bersaglio_urn AS target_id,
         1 AS weight,
         ns.anno AS source_year,
         nt.anno AS target_year,
-        'akn:' || a.origin AS evidence
-    FROM read_parquet('{support.akn_relations.path}') a
+        'akn:' || a.rel_type_fonte AS evidence
+    FROM stg_riferimenti a
     JOIN mart_legal_nodes ns ON ns.id = a.fonte_urn
-    JOIN mart_legal_nodes nt ON nt.id = a.target_urn
-    WHERE a.rel_type = 'insertion'
+    JOIN mart_legal_nodes nt ON nt.id = a.bersaglio_urn
+    WHERE a.rel_type = 'modifica'
+      AND a.origine = 'akn'
       AND NULLIF(a.fonte_urn, '') IS NOT NULL
-      AND NULLIF(a.target_urn, '') IS NOT NULL
-      AND a.fonte_urn != a.target_urn
+      AND NULLIF(a.bersaglio_urn, '') IS NOT NULL
+      AND a.fonte_urn != a.bersaglio_urn
       AND (ns.anno IS NULL OR nt.anno IS NULL OR ns.anno >= nt.anno)
 ),
 
@@ -622,81 +588,24 @@ edges_relatore_sentenza AS (
       )
 ),
 
--- Relatori Senato (open-politica senato_relatori): senatore → ddl
--- Solo se entrambi gli endpoint esistono in mart_legal_nodes
-edges_relatore AS (
+-- Relazioni parlamentari canoniche (open-politica `mart_relazioni_parlamentari`):
+-- firmatario/relatore Camera e Senato, vota Senato; chiavi già namespaced.
+-- Solo edge con entrambi gli endpoint presenti in mart_legal_nodes.
+edges_relazioni_parlamentari AS (
     SELECT
-        'senatore:' || CAST(r.senatore_id AS VARCHAR) AS source_id,
-        'relatore' AS relation,
-        'senato:' || CAST(r.ddl_id AS VARCHAR) AS target_id,
-        1 AS weight,
-        NULL::INTEGER AS source_year,
-        NULL::INTEGER AS target_year,
-        LEFT(COALESCE(r.relatore_label, ''), 200) AS evidence
-    FROM read_parquet({support.senato_relatori.outputs}, union_by_name = true) r
-    WHERE r.senatore_id IS NOT NULL
-      AND r.ddl_id IS NOT NULL
-      AND EXISTS (
-          SELECT 1 FROM mart_legal_nodes n
-          WHERE n.id = 'senatore:' || CAST(r.senatore_id AS VARCHAR)
+        p.source_id,
+        p.relation,
+        p.target_id,
+        p.weight,
+        p.source_year,
+        p.target_year,
+        p.evidence
+    FROM read_parquet('{support.relazioni_parlamentari.path}') p
+    WHERE EXISTS (
+          SELECT 1 FROM mart_legal_nodes n WHERE n.id = p.source_id
       )
       AND EXISTS (
-          SELECT 1 FROM mart_legal_nodes n
-          WHERE n.id = 'senato:' || CAST(r.ddl_id AS VARCHAR)
-      )
-),
-
--- Firmatari Camera (open-politica camera_firmatari): deputato → atto
-edges_firmatario AS (
-    SELECT
-        'deputato:' || CAST(f.persona_id AS VARCHAR) AS source_id,
-        'firmatario' AS relation,
-        'camera:' || CAST(f.legislatura AS VARCHAR) || ':' || CAST(f.atto_id AS VARCHAR) AS target_id,
-        1 AS weight,
-        -- H2 (feedback 2026-11-13): `legislatura` non è un anno.
-        NULL::INTEGER AS source_year,
-        NULL::INTEGER AS target_year,
-        LEFT(COALESCE(f.ruolo, ''), 200) AS evidence
-    FROM read_parquet({support.camera_firmatari.outputs}, union_by_name = true) f
-    WHERE f.persona_id IS NOT NULL
-      AND f.atto_id IS NOT NULL
-      AND EXISTS (
-          SELECT 1 FROM mart_legal_nodes n
-          WHERE n.id = 'deputato:' || CAST(f.persona_id AS VARCHAR)
-      )
-      AND EXISTS (
-          SELECT 1 FROM mart_legal_nodes n
-          WHERE n.id = 'camera:' || CAST(f.legislatura AS VARCHAR) || ':' || CAST(f.atto_id AS VARCHAR)
-      )
-),
-
--- Relatori Camera (open-politica camera_relatori #62): deputato → atto
--- L'atto Camera è `camera:{legislatura}:{id_ddl}` (stessa identità dei nodi
--- `camera_ddl`): il vecchio namespace `camera:atto:{leg}_{id}` era un
--- duplicato dello stesso atto ed è rimosso (M1). Il vecchio id resta come
--- alias in `mart_legal_entity_alias`. Copertura parziale per design
--- (~19% Leg19): atto_camera NULL = incarico senza atto LOD.
-edges_relatore_camera AS (
-    SELECT
-        'deputato:' || CAST(r.deputato_id AS VARCHAR) AS source_id,
-        'relatore' AS relation,
-        'camera:' || split_part(r.atto_id_leg, '_', 1)
-            || ':' || split_part(r.atto_id_leg, '_', 2) AS target_id,
-        1 AS weight,
-        YEAR(r.data) AS source_year,
-        NULL::INTEGER AS target_year,
-        LEFT(COALESCE(r.tipo, ''), 120) AS evidence
-    FROM read_parquet({support.camera_relatori.outputs}, union_by_name = true) r
-    WHERE r.deputato_id IS NOT NULL
-      AND regexp_matches(r.atto_id_leg, '^[0-9]+_[0-9]+$')
-      AND EXISTS (
-          SELECT 1 FROM mart_legal_nodes n
-          WHERE n.id = 'deputato:' || CAST(r.deputato_id AS VARCHAR)
-      )
-      AND EXISTS (
-          SELECT 1 FROM mart_legal_nodes n
-          WHERE n.id = 'camera:' || split_part(r.atto_id_leg, '_', 1)
-              || ':' || split_part(r.atto_id_leg, '_', 2)
+          SELECT 1 FROM mart_legal_nodes n WHERE n.id = p.target_id
       )
 ),
 
@@ -766,60 +675,6 @@ edges_converte_dl AS (
       )
 ),
 
--- Firmatari Senato (open-politica senato_firmatari): persona → ddl
--- Speculare a camera_firmatari. Solo firme attive (ritiro NULL).
--- La fonte ha due namespace di identità: `senatore_id` per i senatori e
--- `deputato_url` per i deputati che firmano in Senato (25.630 righe su
--- 38.567). Il secondo va risolto sullo stesso nodo `deputato:{persona_id}`
--- della Camera, non scartato: senza, 3.210 DDL restano senza firmatari
--- (1.409 atti isolati nel grafo).
--- Dedup (persona, ddl): la fonte ha più righe per dataAggiuntaFirma.
-edges_firmatario_sen AS (
-    SELECT
-        CASE
-            WHEN f.senatore_id IS NOT NULL
-                THEN 'senatore:' || CAST(f.senatore_id AS VARCHAR)
-            ELSE 'deputato:' || regexp_extract(
-                f.deputato_url, '/([a-z]?)([0-9]+)_[0-9]+$', 2
-            )
-        END AS source_id,
-        'firmatario' AS relation,
-        'senato:' || CAST(f.ddl_id AS VARCHAR) AS target_id,
-        CASE WHEN BOOL_OR(f.primo_firmatario) THEN 2 ELSE 1 END AS weight,
-        NULL::INTEGER AS source_year,
-        NULL::INTEGER AS target_year,
-        CASE
-            WHEN BOOL_OR(f.primo_firmatario) THEN 'primo_firmatario'
-            WHEN BOOL_OR(f.senatore_id IS NULL) THEN 'firmatario_deputato'
-            ELSE 'firmatario'
-        END AS evidence
-    -- open-politica pubblica per legislatura (13-19), non per anno: leggere
-    -- `path` (una sola partizione, e per di più il residuo 2026) teneva solo
-    -- la legislatura 19 ferma a settembre. `outputs` copre tutte le legislature.
-    FROM read_parquet({support.senato_firmatari.outputs}, union_by_name = true) f
-    WHERE f.ddl_id IS NOT NULL
-      AND f.data_ritiro_firma IS NULL
-      AND (
-          f.senatore_id IS NOT NULL
-          OR NULLIF(f.deputato_url, '') IS NOT NULL
-      )
-      AND EXISTS (
-          SELECT 1 FROM mart_legal_nodes n
-          WHERE n.id = CASE
-              WHEN f.senatore_id IS NOT NULL
-                  THEN 'senatore:' || CAST(f.senatore_id AS VARCHAR)
-              ELSE 'deputato:' || regexp_extract(
-                  f.deputato_url, '/([a-z]?)([0-9]+)_[0-9]+$', 2
-              )
-          END
-      )
-      AND EXISTS (
-          SELECT 1 FROM mart_legal_nodes n
-          WHERE n.id = 'senato:' || CAST(f.ddl_id AS VARCHAR)
-      )
-    GROUP BY 1, 3
-),
-
 -- Bridge senatore↔deputato via ponte_persona (open-politica).
 -- Unifica i namespace senatore:* e deputato:* (issue #20).
 -- tipo_match: 'exact' | 'fuzzy' — evidence per filtering.
@@ -842,29 +697,6 @@ edges_ponte_persona AS (
       AND EXISTS (
           SELECT 1 FROM mart_legal_nodes n
           WHERE n.id = 'deputato:' || CAST(p.persona_id AS VARCHAR)
-      )
-),
-
--- Votazioni Senato → DDL (senato_votazioni_oggetto)
-edges_votazione AS (
-    SELECT
-        'votazione:' || v.votazione_id AS source_id,
-        'vota' AS relation,
-        'senato:' || CAST(v.ddl_id AS VARCHAR) AS target_id,
-        1 AS weight,
-        NULL::INTEGER AS source_year,  -- H2: legislatura ≠ anno
-        NULL::INTEGER AS target_year,
-        COALESCE(v.esito, '') || ' | ' || COALESCE(v.tipo_votazione, '') AS evidence
-    FROM read_parquet({support.senato_votazioni_oggetto.outputs}, union_by_name = true) v
-    WHERE NULLIF(v.votazione_id, '') IS NOT NULL
-      AND v.ddl_id IS NOT NULL
-      AND EXISTS (
-          SELECT 1 FROM mart_legal_nodes n
-          WHERE n.id = 'votazione:' || v.votazione_id
-      )
-      AND EXISTS (
-          SELECT 1 FROM mart_legal_nodes n
-          WHERE n.id = 'senato:' || CAST(v.ddl_id AS VARCHAR)
       )
 ),
 
@@ -897,22 +729,9 @@ itercost_proposta AS (
 legislatura_edge AS (
     SELECT source_id, relation, target_id, MAX(legislatura) AS legislatura
     FROM (
-        SELECT
-            'deputato:' || CAST(f.persona_id AS VARCHAR) AS source_id,
-            'firmatario' AS relation,
-            'camera:' || CAST(f.legislatura AS VARCHAR) || ':'
-                || CAST(f.atto_id AS VARCHAR) AS target_id,
-            CAST(f.legislatura AS INTEGER) AS legislatura
-        FROM read_parquet({support.camera_firmatari.outputs}, union_by_name = true) f
-        WHERE f.persona_id IS NOT NULL AND f.atto_id IS NOT NULL
-        UNION ALL
-        SELECT
-            'votazione:' || v.votazione_id,
-            'vota',
-            'senato:' || CAST(v.ddl_id AS VARCHAR),
-            TRY_CAST(v.legislatura AS INTEGER)
-        FROM read_parquet({support.senato_votazioni_oggetto.outputs}, union_by_name = true) v
-        WHERE NULLIF(v.votazione_id, '') IS NOT NULL AND v.ddl_id IS NOT NULL
+        SELECT source_id, relation, target_id, legislatura
+        FROM read_parquet('{support.relazioni_parlamentari.path}')
+        WHERE legislatura IS NOT NULL
         UNION ALL
         SELECT p.source_id, 'proposta_cost', p.target_id, TRY_CAST(p.legislatura AS INTEGER)
         FROM itercost_proposta p
@@ -1003,9 +822,7 @@ grouped AS (
     UNION ALL
     SELECT *, NULL::BOOLEAN AS from_title FROM edges_promovimento
     UNION ALL
-    SELECT *, NULL::BOOLEAN AS from_title FROM edges_senato
-    UNION ALL
-    SELECT *, NULL::BOOLEAN AS from_title FROM edges_camera_leggi
+    SELECT *, NULL::BOOLEAN AS from_title FROM edges_diventa_legge
     UNION ALL
     SELECT * FROM edges_delega
     UNION ALL
@@ -1027,19 +844,11 @@ grouped AS (
     UNION ALL
     SELECT *, NULL::BOOLEAN AS from_title FROM edges_relatore_sentenza
     UNION ALL
-    SELECT *, NULL::BOOLEAN AS from_title FROM edges_relatore
-    UNION ALL
-    SELECT *, NULL::BOOLEAN AS from_title FROM edges_relatore_camera
+    SELECT *, NULL::BOOLEAN AS from_title FROM edges_relazioni_parlamentari
     UNION ALL
     SELECT *, NULL::BOOLEAN AS from_title FROM edges_converte_dl
     UNION ALL
-    SELECT *, NULL::BOOLEAN AS from_title FROM edges_firmatario
-    UNION ALL
-    SELECT *, NULL::BOOLEAN AS from_title FROM edges_firmatario_sen
-    UNION ALL
     SELECT *, NULL::BOOLEAN AS from_title FROM edges_ponte_persona
-    UNION ALL
-    SELECT *, NULL::BOOLEAN AS from_title FROM edges_votazione
     UNION ALL
     SELECT *, NULL::BOOLEAN AS from_title FROM edges_itercost_atto
         UNION ALL
@@ -1181,7 +990,7 @@ delega_preambolo AS (
         ) AS contesto,
         -- Locator emesso da IC (#174): sopravvive al troncamento del contesto.
         -- NULL sulle righe vecchie o senza articolo: lì si ricade sul parsing.
-        MIN(articolo) AS articolo
+        MIN(NULLIF(articolo, '')) AS articolo
     FROM stg_riferimenti
     -- `origine` non è nel mart (grain per coppia, non per estrattore): la
     -- garanzia che `delega` venga solo dal preambolo sta nel produttore
@@ -1196,11 +1005,11 @@ delega_preambolo_locator AS (
         source_id,
         target_id,
         COALESCE(
-            articolo,
-            CASE WHEN regexp_extract(LOWER(contesto), 'art(?:icolo)?\.?\s+([0-9]+)', 1) = ''
+            NULLIF(articolo, ''),
+            CASE WHEN regexp_extract(LOWER(contesto), 'art(?:icolo)?\.?\s+([0-9]+(?:-[a-z]+)?)', 1) = ''
                  THEN NULL
                  ELSE 'art_' || regexp_extract(
-                          LOWER(contesto), 'art(?:icolo)?\.?\s+([0-9]+)', 1
+                          LOWER(contesto), 'art(?:icolo)?\.?\s+([0-9]+(?:-[a-z]+)?)', 1
                       )
                       || CASE WHEN regexp_extract(
                                    LOWER(contesto), 'comm[ai]\s+([0-9]+)', 1
@@ -1245,6 +1054,7 @@ reading_clause_edges AS (
     JOIN mart_legal_nodes n
       ON n.id = COALESCE('celex:' || NULLIF(r.bersaglio_celex, ''), ua.node_id, r.bersaglio_urn)
     WHERE r.rel_type = 'citation'
+      AND NOT r.in_nota
       AND r.clausola_lettura
 ),
 
@@ -1253,26 +1063,22 @@ formulaic_evidence AS (
     FROM grouped
     WHERE relation = 'riferimento'
       AND evidence IS NOT NULL
-      AND evidence <> 'akn:ref'
+      AND evidence NOT IN ('akn:ref', 'akn:ref:snippet-missing')
     GROUP BY 1
     HAVING COUNT(DISTINCT source_id) > 50
 ),
 
 -- Esito formale dalla Gazzetta (legal-graph#91): la conversione, o la mancata
--- conversione, è un **atto pubblicato**, non uno stato dell'iter. Il titolo GU
--- nomina sempre il decreto per data e numero, anche quando non esiste un link
--- o un URN; quindi il join è su (anno, numero) del DL, non sull'URN.
--- `convertito` vince se per la stessa coppia esistono entrambe le formule.
+-- conversione, è un **atto pubblicato**, non uno stato dell'iter. Il contratto
+-- del produttore `gu_monitor.mart_conversioni_dl` porta già una riga per
+-- (anno_dl, numero_dl) con `esito_gu` e `data_pubblicazione`; qui nessun parse.
 gu_conversioni AS (
     SELECT
-        TRY_CAST(regexp_extract(titolo, 'decreto-legge\s+\d+°?\s+\S+\s+(\d{4}),\s*n\.\s*(\d+)', 1) AS INT) AS anno_dl,
-        TRY_CAST(regexp_extract(titolo, 'decreto-legge\s+\d+°?\s+\S+\s+(\d{4}),\s*n\.\s*(\d+)', 2) AS INT) AS numero_dl,
-        CASE WHEN bool_or(titolo ILIKE 'Conversione in legge%') THEN 'convertito'
-             ELSE 'mancata_conversione' END AS esito_gu
-    FROM read_parquet({support.gu_acts.outputs}, union_by_name = true)
-    WHERE (titolo ILIKE 'Conversione in legge%' OR titolo ILIKE 'Mancata conversione%')
-      AND regexp_matches(titolo, 'decreto-legge\s+\d+°?\s+\S+\s+(\d{4}),\s*n\.\s*(\d+)')
-    GROUP BY 1, 2
+        anno_dl,
+        numero_dl,
+        esito_gu,
+        data_pubblicazione
+    FROM read_parquet('{support.gu_conversioni.path}')
 )
 
 SELECT
@@ -1297,7 +1103,7 @@ SELECT
     -- Tipo di evidenza legacy (solo per `riferimento`; NULL altrove).
     CASE
         WHEN g.relation <> 'riferimento' THEN NULL
-        WHEN g.evidence IS NULL OR g.evidence = '' OR g.evidence = 'akn:ref'
+        WHEN g.evidence IS NULL OR g.evidence = '' OR g.evidence IN ('akn:ref', 'akn:ref:snippet-missing')
             THEN 'missing'
         WHEN g.evidence LIKE '%urn:nir:%'
           OR g.evidence LIKE '%i-res/N2Ls%'
@@ -1310,7 +1116,7 @@ SELECT
         WHEN g.evidence IS NULL OR g.evidence = '' THEN 'none'
         WHEN g.relation = 'riferimento' THEN
             CASE
-                WHEN g.evidence = 'akn:ref' THEN 'none'
+                WHEN g.evidence IN ('akn:ref', 'akn:ref:snippet-missing') THEN 'none'
                 WHEN g.evidence LIKE '%urn:nir:%'
                   OR g.evidence LIKE '%i-res/N2Ls%'
                   OR g.evidence LIKE '%:costituzione:%'
@@ -1323,7 +1129,7 @@ SELECT
             CASE
                 WHEN COALESCE(g.from_title, FALSE) THEN 'locator'
                 WHEN g.evidence IS NULL OR g.evidence = ''
-                     OR g.evidence = 'akn:ref' THEN 'none'
+                     OR g.evidence IN ('akn:ref', 'akn:ref:snippet-missing') THEN 'none'
                 WHEN g.evidence LIKE '%urn:nir:%'
                   OR g.evidence LIKE '%i-res/N2Ls%'
                   OR g.evidence LIKE '%:costituzione:%' THEN 'locator'
@@ -1335,7 +1141,7 @@ SELECT
     -- Provenance/assertion: additiva, conservativa, mai `verified` in automatico.
     CASE
         WHEN g.relation = 'riferimento'
-          AND (g.evidence IS NULL OR g.evidence = '' OR g.evidence = 'akn:ref')
+          AND (g.evidence IS NULL OR g.evidence = '' OR g.evidence IN ('akn:ref', 'akn:ref:snippet-missing'))
             THEN 'unverifiable'
         -- Il titolo del D.Lgs nomina la legge delegante: l'edge è estratto
         -- (con locator). La citazione generica resta inferita.
@@ -1350,7 +1156,7 @@ SELECT
             -- (Prima era `inferred` per ogni evidenza non-`akn:`, 3.364 edge
             -- con quote dichiarati non verificabili.)
             THEN CASE
-                WHEN g.evidence IS NULL OR g.evidence = '' OR g.evidence = 'akn:ref'
+                WHEN g.evidence IS NULL OR g.evidence = '' OR g.evidence IN ('akn:ref', 'akn:ref:snippet-missing')
                     THEN 'inferred'
                 ELSE 'extracted'
             END
@@ -1386,7 +1192,16 @@ SELECT
     CASE
         WHEN g.relation <> 'attua_delega' THEN l.locators
         -- Il preambolo è la fonte migliore: l'articolo dichiarato nell'atto.
-        WHEN p.source_id IS NOT NULL THEN COALESCE(dp.locator, dl.locator, l.locators)
+        -- Se il titolo nomina un articolo più specifico del preambolo (es.
+        -- `art_19-bis` vs `art_19`, suffisso perso dal parser upstream), vince
+        -- il locator del titolo.
+        WHEN p.source_id IS NOT NULL THEN COALESCE(
+            CASE WHEN dl.locator IS NOT NULL AND dp.locator IS NOT NULL
+                  AND dl.locator <> dp.locator
+                  AND dl.locator LIKE dp.locator || '-%'
+                 THEN dl.locator END,
+            dp.locator, dl.locator, l.locators
+        )
         WHEN NOT COALESCE(g.from_title, FALSE) THEN l.locators
         ELSE COALESCE(dl.locator, l.locators)
     END AS evidence_locator,
@@ -1394,8 +1209,10 @@ SELECT
     ce.esito AS esito,
     -- Esito formale dalla Gazzetta (#91): `convertito` | `mancata_conversione` | NULL.
     -- Additivo: `esito` resta lo stato parlamentare. Chi vuole la risposta secca
-    -- usa COALESCE(esito_gu, esito).
+    -- usa COALESCE(esito_gu, esito). La data è quella dell'atto GU che chiude
+    -- la conversione (legge o atto di mancata conversione).
     CASE WHEN g.relation = 'converte_decreto_legge' THEN gc.esito_gu END AS esito_gu,
+    CASE WHEN g.relation = 'converte_decreto_legge' THEN gc.data_pubblicazione END AS esito_gu_data,
     le.legislatura AS legislatura,
     CASE
         WHEN g.source_id LIKE 'norma:%' OR g.source_id LIKE 'dl:%'
@@ -1404,7 +1221,7 @@ SELECT
     END AS conf_identity,
     CASE
         WHEN g.relation = 'riferimento'
-          AND (g.evidence IS NULL OR g.evidence = '' OR g.evidence = 'akn:ref')
+          AND (g.evidence IS NULL OR g.evidence = '' OR g.evidence IN ('akn:ref', 'akn:ref:snippet-missing'))
             THEN 'unknown'
         WHEN g.relation = 'attua_delega'
             THEN CASE WHEN COALESCE(g.from_title, FALSE) THEN 'strong' ELSE 'weak' END
@@ -1413,7 +1230,7 @@ SELECT
     END AS conf_extraction,
     CASE
         WHEN g.relation = 'riferimento'
-          AND (g.evidence IS NULL OR g.evidence = '' OR g.evidence = 'akn:ref')
+          AND (g.evidence IS NULL OR g.evidence = '' OR g.evidence IN ('akn:ref', 'akn:ref:snippet-missing'))
             THEN 'unknown'
         WHEN g.relation IN (
             'riferimento', 'attua_delega', 'converte_decreto_legge',

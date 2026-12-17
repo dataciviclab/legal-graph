@@ -122,7 +122,9 @@ def test_copertura_e_as_of_presenti():
     res = _impl_catena(BASSANINI, direzione="monte")
     cov = {c["relation"]: c for c in res["copertura"]}
     assert "diventa_legge" in cov
-    assert cov["diventa_legge"]["pct"] == pytest.approx(81.5, abs=1.0)
+    # 2026-12: `cited` include i target mart_atti → i nodi catalogo nascono
+    # anche per i target di `diventa_legge` (95,3% sul build locale).
+    assert cov["diventa_legge"]["pct"] == pytest.approx(95.3, abs=1.0)
     assert "build_at" in res
 
 

@@ -63,7 +63,10 @@ class TestCitazioniFuoriCorpus:
             SELECT COUNT(*) FROM edges
             WHERE relation = 'riferimento' AND target_id = 'costituzione:atto'
         """).fetchone()[0]
-        assert n > 4_000, f"citazioni alla Costituzione: {n}"
+        # Dal 2026-12 le citazioni nelle note redazionali GU (`in_nota`) non
+        # entrano negli archi `riferimento` (#115): il totale scende da ~4.9k
+        # a ~3.4k sul testo.
+        assert n > 3_000, f"citazioni alla Costituzione: {n}"
         nodo = con.execute(
             "SELECT COUNT(*) FROM nodes WHERE id = 'costituzione:atto'"
         ).fetchone()[0]

@@ -23,7 +23,7 @@ jobs:
 
       - uses: dataciviclab/.github/actions/python-setup@main
         with:
-          install-extras: "dev,pipeline"
+          install-extras: "dev,pipeline,mcp"
 
       - name: Preflight compose configs
         run: make check

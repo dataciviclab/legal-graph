@@ -45,12 +45,13 @@ _DIRS = ("monte", "valle", "entrambe")
 #
 # La mappa segue l'SQL, non l'intuizione: `converte_decreto_legge` nasce da
 # `atti` + `dl` (`conversione_dl`), non da `normativa`; `attua_delega` legge
-# `normativa_types`, che è `normativa` ∪ `atti_api`. Una mappa sbagliata qui
-# dichiara fresco un passo vecchio — è il caso che la feature esiste per evitare.
+# `normativa_types`, che ora è il solo mart `normativa` (`mart_lg_atti`, che
+# include corpus + atti_api). Una mappa sbagliata qui dichiara fresco un passo
+# vecchio — è il caso che la feature esiste per evitare.
 _REL_SUPPORT: dict[str, tuple[str, ...]] = {
-    "diventa_legge": ("senato_ddl", "camera_leggi", "normativa"),
-    "converte_decreto_legge": ("atti", "dl", "gu_acts"),
-    "attua_delega": ("riferimenti_urn", "normativa", "atti_api"),
+    "diventa_legge": ("atti", "normativa"),
+    "converte_decreto_legge": ("atti", "dl", "gu_conversioni"),
+    "attua_delega": ("riferimenti_urn", "normativa"),
 }
 _MAX_PER_REL_HOP = 10
 _MAX_FRONTIER = 60

@@ -1,16 +1,20 @@
--- stg_riferimenti.sql — staging interno: una lettura di `mart_riferimenti_urn`
+-- stg_riferimenti.sql — staging interno: una lettura di `mart_lg_relazioni`
 --
--- Perché esiste: lo stesso parquet (13,7 MiB) è letto 8 volte in un run —
--- 1 in `mart_legal_nodes` (`cited`), 4 in `mart_legal_edges` (riferimenti,
--- abroga, delega, clausola di lettura) e 3 in `mart_legal_coverage`.
--- Misurato: 52,9 MiB per run. Materializzato una volta qui, le altre tabelle
--- lo leggono dalla stessa sessione DuckDB (ordine in dataset.yml).
+-- Perché esiste: lo stesso parquet (16 MB) è letto più volte in un run —
+-- in `mart_legal_nodes` (`cited`), in `mart_legal_edges` (riferimenti,
+-- citazioni Costituzione, abroga, AKN tipizzate, delega, clausola di
+-- lettura) e in `mart_legal_coverage`. Materializzato una volta qui, le
+-- altre tabelle lo leggono dalla stessa sessione DuckDB (ordine in
+-- dataset.yml).
 --
 -- `internal: true` in dataset.yml: il parquet resta in out/ (utile a debug e
 -- ai run parziali) ma non è un contratto pubblico e non va nel registry.
 --
--- Nessuna trasformazione: è il mart URN-based di italia-corpus, che è già al
--- grain (fonte_urn, bersaglio_urn, rel_type). La normalizzazione delle chiavi
--- resta a monte (una sola fonte di verità).
+-- `da_regex` è derivato una volta dalla provenienza canonica del mart
+-- (`origine='regex'`): la guardia temporale delle citation deboli resta la
+-- stessa di prima.
 
-SELECT * FROM read_parquet('{support.riferimenti_urn.path}')
+SELECT
+    *,
+    (origine = 'regex') AS da_regex
+FROM read_parquet('{support.riferimenti_urn.path}')

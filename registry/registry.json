@@ -2,9 +2,10 @@
   "schema_version": 2,
   "repo": "legal-graph",
   "source_repo": "dataciviclab/legal-graph",
-  "updated_at": "2026-12-15",
+  "updated_at": "2026-12-16",
   "gcs": {
-    "clean": "year"
+    "clean": "year",
+    "prefix": "legal-graph/"
   },
   "datasets": [
     {
@@ -312,21 +313,35 @@
       "dataset": "legal_graph",
       "table": "mart_legal_edges",
       "layout": "year",
-      "year": 2026
+      "year": 2026,
+      "primary_key": [
+        "source_id",
+        "relation",
+        "target_id"
+      ]
     },
     {
       "slug": "legal_graph__mart_legal_edges_in",
       "dataset": "legal_graph",
       "table": "mart_legal_edges_in",
       "layout": "year",
-      "year": 2026
+      "year": 2026,
+      "primary_key": [
+        "source_id",
+        "relation",
+        "target_id"
+      ]
     },
     {
       "slug": "legal_graph__mart_legal_emend_leg",
       "dataset": "legal_graph",
       "table": "mart_legal_emend_leg",
       "layout": "year",
-      "year": 2026
+      "year": 2026,
+      "primary_key": [
+        "target_id",
+        "legislatura"
+      ]
     },
     {
       "slug": "legal_graph__mart_legal_entity_alias",
@@ -353,7 +368,11 @@
       "dataset": "legal_graph",
       "table": "mart_legal_node_rel",
       "layout": "year",
-      "year": 2026
+      "year": 2026,
+      "primary_key": [
+        "id",
+        "relation"
+      ]
     },
     {
       "slug": "legal_graph__mart_legal_nodes",

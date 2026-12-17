@@ -36,13 +36,11 @@ def test_locator_fragment():
     assert rows[4][0] == ""
 
 
-def _cte_body(tmp_path) -> str:
+def _cte_body() -> str:
     sql = (SQL_DIR / "mart_legal_edges.sql").read_text(encoding="utf-8")
     match = re.search(r"akn_locator AS \((.*?)\n\),", sql, re.DOTALL)
     assert match, "CTE akn_locator non trovato"
-    return match.group(1).replace(
-        "{support.akn_relations.path}", str(tmp_path / "akn.parquet")
-    )
+    return match.group(1)
 
 
 def test_cte_aggregata_e_ordinata(tmp_path):
@@ -55,11 +53,11 @@ def test_cte_aggregata_e_ordinata(tmp_path):
     try:
         con.execute(
             """
-            CREATE TABLE akn(
-                fonte_urn VARCHAR, target_urn VARCHAR, rel_type VARCHAR,
+            CREATE TABLE stg_riferimenti(
+                fonte_urn VARCHAR, bersaglio_urn VARCHAR, rel_type_fonte VARCHAR,
                 detail VARCHAR, articolo VARCHAR
             );
-            INSERT INTO akn VALUES
+            INSERT INTO stg_riferimenti VALUES
                 -- fallback sul detail (righe/citazioni senza `articolo`)
                 ('A', 'B', 'citation', '/akn/...#art_47', NULL),
                 ('A', 'B', 'citation', '/akn/...#art_3', 'art_3'),
@@ -73,8 +71,7 @@ def test_cte_aggregata_e_ordinata(tmp_path):
                 ('A', 'D', 'repeal', 'src=None;dest=urn:y', 'art_8-ter');
             """
         )
-        con.execute(f"COPY akn TO '{tmp_path / 'akn.parquet'}' (FORMAT PARQUET)")
-        body = _cte_body(tmp_path)
+        body = _cte_body()
         rows = con.execute(
             f"WITH akn_locator AS ({body}) "
             "SELECT target_urn, rel_type, locators FROM akn_locator "

@@ -1,7 +1,7 @@
 # Cross-Repo Key Schema — Legal Graph
 
 Data: 2026-09-07  
-Aggiornato: 2026-10-17 (atto_num bridge, ponte_persona, atti_api, senato_anagrafica, attua_delega peso>=1)  
+Aggiornato: 2026-12-16 (cutover ai mart consumer: IC, senato-akn, open-politica, costituzione-italiana, gu-monitor)
 Stato: ATTUALE — contratto chiavi per il compose e per i bridge cross-repo
 
 ## Architettura (oggi)
@@ -17,6 +17,17 @@ upstream (GCS / GitHub raw)
 ```
 
 `attua_delega`: edge tipizzato nel mart (D.Lgs → legge-base), non solo hint runtime.
+
+
+## Cutover ai mart consumer (2026-12-16)
+
+`legal-graph` non legge più i clean pesanti: `mart_lg_atti` (identità e
+metadati atto, corpus + atti_api), `mart_lg_relazioni` (riferimenti+AKN
+tipizzate, `stg_riferimenti`), `mart_lg_catalogo`, `mart_lg_direttive`,
+`mart_atti`/`mart_dl`/`mart_fasi_ddl`/`mart_relazioni_parlamentari`/
+`mart_votazioni_senato`/`mart_persone`, `mart_pronunce`/`mart_pronunce_testi`/
+`mart_massime_preview`/`mart_iter_ddl`, `mart_normativi_urn` (2024-2026) e
+`mart_conversioni_dl`. Le chiavi e i bridge restano quelli sotto.
 
 ## Le Chiavi
 
@@ -66,8 +77,8 @@ urn:nir:stato:decreto.legislativo:2023-03-31;43 → urn:nir:stato:legge:2022-06-
 - `weight` = peso reale della citazione: **`weight < 5` = edge debole/euristico** (cross-reference possibili), `>= 5` = forte.
 - Copertura: **1.375/3.356 D.Lgs (41,0%)**; 2022–2026: 85–100% per anno. Prima del fix: 498 (14,8%).
 - Due euristiche: citation (`delega al governo` nel titolo della legge) + title-regex ("…della legge N/YYYY").
-- `normativa_types` unisce **`atti_api`** (leggi fetchate via API): senza, le leggi fuori collezione non sono target. 182 D.Lgs agganciati via leggi API (top: L.124/2015 → 23).
-- Nota produzione: `atti_api` è external da GitHub raw. Prerequisito soddisfatto: italia-corpus #70 merged, 171 atti su main (verificato su raw).
+- `normativa_types` è il mart `mart_lg_atti` (`normativa` + `atti_api`): include le leggi fuori collezione fetchate via API. 182 D.Lgs agganciati via leggi API (top: L.124/2015 → 23).
+- Nota produzione: `atti_api` è dentro il mart `italia-corpus.mart_lg_atti` (nessun support separato nel compose dal 2026-12).
 
 ### modifica (AKN insertion — atto che modifica un altro atto)
 
@@ -114,7 +125,7 @@ Catena emend→atto: `emend.atto_num → nodo senato:{atto_num} → (DDL.urn_nor
 
 > Dal 2026-11 la chiave del bridge è **`fase`** (S.NNN), non `atto_num`: quest'ultimo
 > è la directory di archiviazione e può essere replicata (fino a 57 copie per fase).
-> `edges_emend` risolve `fase + legislatura → senato_ddl.id_ddl → senato:{id_ddl}`;
+> Dal 2026-12 il compose legge `mart_fasi_ddl` (`fase + legislatura → id_ddl → senato:{id_ddl}`);
 > `atto_num` resta solo come fallback quando la directory è unica (`n_atti_fase = 1`).
 >
 > Id del nodo emendamento: `senato:emend:{legislatura}:{fase}:{numero}` — la fase
@@ -125,7 +136,7 @@ Catena emend→atto: `emend.atto_num → nodo senato:{atto_num} → (DDL.urn_nor
 
 | Mart | Key | Uso |
 |------|-----|-----|
-| `mart_legal_nodes` | `id` (URN / namespace) | grafo nodi (+ `eiv` da akn_act_meta) |
+| `mart_legal_nodes` | `id` (URN / namespace) | grafo nodi (`eiv` da `mart_lg_atti`) |
 | `mart_legal_edges` | `(source_id, relation, target_id)` | grafo relazioni |
 | `mart_legal_node_metrics` | `id` | intelligence MCP (insights, ranking) |
 | `mart_legal_search_keys` | `id` + `id_num`/`id_year` | ranking `legal_search` |

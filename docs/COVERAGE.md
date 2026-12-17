@@ -1,6 +1,11 @@
 # Copertura legal-graph — mappa onesta
 
-Data: 2026-10-08 · aggiornata 2026-11-17 · Fonte: mart pubblicato 2026-11-16
+Data: 2026-10-08 · aggiornata 2026-12-16 · Fonte: mart pubblicato 2026-11-16 + build locale cutover 2026-12-16
+
+> **2026-12-16 — cutover ai mart consumer** (build locale): **931.348 nodi /
+> 1.535.621 archi**; `riferimento` 185.413 (93,1%), `abroga` 67.856 (97,8%),
+> `emendamento` 497.184 (88,1%), `diventa_legge` 4.193 (95,3%). I numeri
+> sotto restano la fotografia del build pubblicato 2026-11-16.
 
 > 2026-11-17 — build con **916.355 nodi / 1.411.497 archi**, direttive UE incluse.
 > I numeri vengono dal mart **pubblicato su GCS** (`dataciviclab-mart/legal-graph/legal_graph/2026/`), non da `out/` locale: il MCP `legal_coverage` legge il locale quando esiste, e i due divergono di ~90 archi. Per citare "il pubblicato" usare i path GCS.
@@ -262,7 +267,7 @@ Due limiti da leggere accanto ai numeri:
 | Relatore → atto Camera | ✅ edge `relatore` (`deputato:*` → `camera:{legislatura}:{num}`) — ~19% incarichi (atto LOD parziale per design); l'id storico `camera:atto:{leg}_{id}` resta alias |
 | Firmatario → atto Camera | ✅ edge `firmatario` (`deputato:*` → `camera:{legislatura}:{num}`) |
 | Firmatario → ddl Senato | ✅ edge `firmatario` (`senatore:*` → `senato:*`; anche `deputato:*` quando la firma arriva da `deputato_url`, **86.546** edge; weight 2 se primo). Legislature **13-19**: fino al 2026-11-24 il support leggeva la sola partizione `2026` (residuo del layout per anno), quindi c'erano 11.855 archi `senatore:*` e 20.470 `deputato_url`, tutti dalla legislatura 19 ferma a settembre |
-| DL conversione (Leg13-19) | ✅ nodi `dl:{anno}-{numero}` + edge `converte_decreto_legge` → `senato:{ddl_id}` (esito+giorni in evidence; ddl_id representative). **`esito_gu`** (legal-graph#91): esito formale dalla Gazzetta, `convertito` / `mancata_conversione` / NULL — additivo rispetto a `esito` (stato parlamentare). Copre i DL dal 2024 (la GU pubblica da lì; gli atti del 1° del mese richiedono `1°` nel parse). Sul build 2026-11-24: 90 convertito, 9 decaduto→mancata, **3 in_esame→mancata** (DL 42/89/139), **3 in_esame→convertito** (DL 157/162/167) — 6 disaccordi dichiarati invece che silenziosi |
+| DL conversione (Leg13-19) | ✅ nodi `dl:{anno}-{numero}` + edge `converte_decreto_legge` → `senato:{ddl_id}` (esito+giorni in evidence; ddl_id representative). **`esito_gu` + `esito_gu_data`** (legal-graph#91): esito formale e data dall'atto in Gazzetta (`convertito` / `mancata_conversione` / NULL), dal mart `gu-monitor/gu_conversioni.mart_conversioni_dl` — additivo rispetto a `esito` (stato parlamentare). Copre i DL dal 2024 (la GU pubblica da lì). Sul build 2026-11-24: 90 convertito, 9 decaduto→mancata, **3 in_esame→mancata** (DL 42/89/139), **3 in_esame→convertito** (DL 157/162/167) — 6 disaccordi dichiarati invece che silenziosi |
 | Votazione → DDL | ✅ edge `vota` (`votazione:*` → `senato:*`, evidence = esito) |
 | Iter revisioni Cost. | ✅ nodi `itercost:*` + edge `proposta_cost` / `diventa_revisione` |
 | Voti individuali / profilo | ❌ compose OP, non grafo |
