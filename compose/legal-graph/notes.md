@@ -5,11 +5,12 @@
 - Compose **mart-only**: nessun raw/clean proprio. I mart leggono supporti
   `external` da cinque produttori tramite il registry/GCS:
   - **italia-corpus**: `mart_lg_atti`, `mart_lg_relazioni`,
-    `mart_lg_catalogo`, `mart_lg_direttive`;
+    `mart_lg_catalogo`, `mart_lg_direttive`, `mart_revisioni_costituzionali`
+    (slug canonico `revisioni_costituzionali`);
   - **gu-monitor**: `mart_normativi_urn` (2024-2026) e `mart_conversioni_dl`;
   - **costituzione-italiana**: clean `articoli_costituzione`,
-    `revisioni_costituzionali`, `giudici_corte_costituzionale`,
-    `atti_promovimento_corte_costituzionale`; mart `mart_pronunce`,
+    `giudici_corte_costituzionale`, `atti_promovimento_corte_costituzionale`;
+    mart `mart_pronunce`,
     `mart_massime_parametri`, `mart_massime_norme`, `mart_iter_ddl`;
   - **senato-akn**: `mart_documenti`, `mart_emendamenti`, `mart_interventi`;
   - **open-politica**: `mart_atti`, `mart_dl`, `mart_fasi_ddl`,

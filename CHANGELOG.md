@@ -2,6 +2,14 @@
 
 Storia delle modifiche del grafo. I numeri sono quelli del build indicato.
 
+## 2026-12-17
+
+- **`revisioni_costituzionali` dal mart IC**: il support passa da clean di
+  `costituzione-italiana` a `italia-corpus/revisioni_costituzionali`
+  `mart_revisioni_costituzionali` (stesse 7 colonne, grana legge). Risolve la
+  collisione di slug di `agent-context-builder#118`; supporti 25 = 20 mart +
+  5 clean.
+
 ## 2026-12-16
 
 - **Cutover ai mart consumer dei produttori** — `legal-graph` e `legal-texts`
