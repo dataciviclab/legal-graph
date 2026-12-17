@@ -186,7 +186,7 @@
         "legal_graph__mart_legal_emend_leg"
       ],
       "last_run": {
-        "at": "2026-12-17T12:14:20.994652+00:00",
+        "at": "2026-12-17T14:14:12.501496+00:00",
         "year": 2026,
         "status": "SUCCESS"
       }
@@ -230,7 +230,7 @@
         "legal_index__mart_legal_search_terms"
       ],
       "last_run": {
-        "at": "2026-12-17T12:15:17.461203+00:00",
+        "at": "2026-12-17T14:15:34.133909+00:00",
         "year": 2026,
         "status": "SUCCESS"
       }
@@ -290,7 +290,7 @@
         "legal_texts__mart_legal_massime"
       ],
       "last_run": {
-        "at": "2026-12-17T12:15:03.657299+00:00",
+        "at": "2026-12-17T14:15:04.858362+00:00",
         "year": 2026,
         "status": "SUCCESS"
       }
