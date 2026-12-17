@@ -69,6 +69,14 @@ support:
     layer: mart
     table: mart_lg_direttive
     years: [2026]
+  # Revisioni costituzionali: slug canonico di italia-corpus (grana legge).
+  - name: revisioni_costituzionali
+    type: external
+    repo: italia-corpus
+    slug: revisioni_costituzionali
+    layer: mart
+    table: mart_revisioni_costituzionali
+    years: [2026]
 
   # -- gu-monitor (mart su GCS, via registry) -----------------------
   # Due contratti piccoli invece del clean multi-anno (100.705 righe):
@@ -98,12 +106,6 @@ support:
     type: external
     repo: costituzione-italiana
     slug: articoli_costituzione
-    layer: clean
-    years: [2026]
-  - name: revisioni_costituzionali
-    type: external
-    repo: costituzione-italiana
-    slug: revisioni_costituzionali
     layer: clean
     years: [2026]
   # Metadati delle pronunce: 0,2 MB invece dei 94 MB del clean (epigrafe,
