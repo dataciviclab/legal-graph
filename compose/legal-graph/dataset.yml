@@ -178,8 +178,8 @@ support:
     years: [2026]
   # Una riga per intervento (dedup delle copie del resoconto sotto più
   # directory Atto, PK legislatura+document_id+senatore_id+ordine) con
-  # anteprima ≤240 char, senza text_intervento: 7 MB e 126k righe invece
-  # dei 92 MB/372k del clean.
+  # anteprima ≤240 char, senza text_intervento: ~7 MB e 122,5k righe invece
+  # dei ~61 MB del clean (dedup da ~372k copie).
   - name: senato_dibattito
     type: external
     repo: senato-akn
@@ -190,7 +190,7 @@ support:
 
   # -- open-politica: dimensione persona (Camera + Senato, Repubblica 13-19)
   # Un nodo per persona: identità unica e ponte Camera↔Senato.
-  # ⚠️ richiede il registry di open-politica aggiornato (merge di #117).
+  # Pubblicato dal compose open-politica (`persone`); mart `mart_persone`.
   - name: persone
     type: external
     repo: open-politica
@@ -208,7 +208,8 @@ support:
   # ⚠️ Con `table:` esplicito il toolkit NON valida lo slug nel registry del
   # produttore: se `atti` non è ancora registrato costruisce in silenzio
   # https://…/mart/atti/{year}/… (senza il prefisso `open-politica/`).
-  # Per questo il merge va dopo open-politica (che aggiorna il registry).
+  # open-politica #138 ha pubblicato i mart `atti`/`persone` e aggiornato il
+  # registry: lo slug `atti` è registrato.
   - name: atti
     type: external
     repo: open-politica
@@ -356,9 +357,13 @@ mart:
         min_rows: 10000
       mart_legal_edges:
         required_columns: [source_id, relation, target_id, weight]
+        primary_key: [source_id, relation, target_id]
+        not_null: [source_id, relation, target_id, weight]
         min_rows: 10000
       mart_legal_edges_in:
         required_columns: [source_id, relation, target_id, weight]
+        primary_key: [source_id, relation, target_id]
+        not_null: [source_id, relation, target_id, weight]
         min_rows: 10000
       mart_legal_entity_alias:
         required_columns: [alias_id, entity_id, alias_type]
@@ -380,6 +385,16 @@ mart:
         required_columns: [id, title_folded]
         primary_key: [id]
         min_rows: 10000
+      mart_legal_node_rel:
+        required_columns: [id, relation, n_in, n_out, weight_in, weight_out]
+        primary_key: [id, relation]
+        not_null: [id, relation]
+        min_rows: 10000
+      mart_legal_emend_leg:
+        required_columns: [target_id, legislatura, n_emend, sample_emend_id]
+        primary_key: [target_id, legislatura]
+        not_null: [target_id, legislatura]
+        min_rows: 100
 
 validation:
   fail_on_error: true
