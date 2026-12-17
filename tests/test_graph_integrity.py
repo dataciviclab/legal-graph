@@ -259,9 +259,14 @@ class TestEvidenzaFormulaica:
         assert not altre, f"is_reading_clause su relazioni non previste: {altre}"
 
     def test_reading_clause_dal_upstream(self, con):
-        """Le clausole di lettura vengono dal flag `clausola_lettura` della fonte."""
+        """Le clausole di lettura vengono dal flag `clausola_lettura` della fonte.
+
+        Dal 2026-12-17 le note redazionali GU sono escluse dalle citazioni
+        (`in_nota`): le clausole di lettura rimaste sono quelle nel testo
+        (322 al build post-fix), non più quelle delle note (~8.700).
+        """
         n = con.execute("SELECT COUNT(*) FROM edges WHERE is_reading_clause").fetchone()[0]
-        assert n > 3_000, f"solo {n} edge con clausola di lettura"
+        assert n > 200, f"solo {n} edge con clausola di lettura"
 
     def test_evidence_kind_partizione(self, con):
         """`evidence_kind` partiziona i `riferimento`; NULL sulle altre relazioni."""
@@ -322,17 +327,22 @@ class TestEvidenzaFormulaica:
         """`referenced_by` è al netto; `formulaic_by` rende il lordo ispezionabile."""
         if not _has_table(con, "metrics"):
             pytest.skip("metrics non presenti")
+        target = "urn:nir:stato:decreto.del.presidente.della.repubblica:1985-12-28;1092"
         ref, formulaic, level = con.execute("""
             SELECT referenced_by, formulaic_by, impact_level
             FROM metrics
-            WHERE id = 'urn:nir:stato:decreto.del.presidente.della.repubblica:1985-12-28;1092'
-        """).fetchone()
-        assert formulaic > 2_000, f"formulaic_by={formulaic}"
-        assert ref + formulaic > 4_000, "il lordo deve restare visibile"
+            WHERE id = ?
+        """, [target]).fetchone()
+        assert formulaic > 0, f"formulaic_by={formulaic}"
+        flagged = con.execute("""
+            SELECT COUNT(*) FROM edges
+            WHERE target_id = ? AND (is_formulaic OR is_reading_clause)
+        """, [target]).fetchone()[0]
+        assert formulaic == flagged, (formulaic, flagged)
         assert ref < formulaic, "il D.P.R. 1092 vive di citazioni formulaiche"
-        # Sceso da critical a important col cleanup IC 2026-11: tolti i
-        # riferimenti fantasma, i netti sono 59 su 4.237 formulaici.
-        assert level == "important", "sceso da critical dopo il cleanup IC 2026-11"
+        # Sceso a minor col cleanup note-redazionali IC 2026-12-17: restano
+        # 8 riferimenti netti su 19 formulaici (prima 597 su 4.237).
+        assert level == "minor", "atteso minor dopo l'esclusione delle note GU"
 
 
 class TestIdentitaNorme:

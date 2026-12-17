@@ -3,7 +3,7 @@
 I casi validano la **forma** del percorso (verso, hop, summary completo) su dati
 reali. I conteggi sono espressi come soglie dove un rebuild può spostarli di
 qualche unità: il contratto è che un decreto attuativo stia a valle della sua
-delega, non che siano esattamente 375.
+delega, non che siano esattamente 213.
 """
 
 from __future__ import annotations
@@ -24,8 +24,8 @@ def _summary(res: dict) -> dict[tuple[str, str], int]:
 
 
 def test_caso1_bassanini_monte():
-    """Legge delega: a monte ci sono i DDL, però il summary dice anche i 375
-    attuativi a valle — informazione che il percorso a monte non mostra."""
+    """Legge delega: a monte ci sono i DDL, però il summary dice anche gli
+    oltre 200 attuativi a valle — informazione che il percorso a monte non mostra."""
     res = _impl_catena(BASSANINI, direzione="monte")
     assert res["nodo"]["tipo"] == "LEGGE"
     rels = {s["relation"] for s in res["catena"]}
@@ -33,18 +33,18 @@ def test_caso1_bassanini_monte():
     assert all(s["verso"] == "monte" for s in res["catena"])
 
     summary = _summary(res)
-    assert summary[("attua_delega", "valle")] >= 300
+    assert summary[("attua_delega", "valle")] >= 150
     assert summary.get(("diventa_legge", "monte"), 0) >= 1
 
 
 def test_caso2_bassanini_valle_tronca_ma_dichiara():
-    """375 attuativi: payload limitato, summary completo, troncato dichiarato."""
+    """Oltre 200 attuativi: payload limitato, summary completo, troncato dichiarato."""
     res = _impl_catena(BASSANINI, direzione="valle", max_passi=30)
     assert len(res["catena"]) <= 30
     assert all(s["relation"] == "attua_delega" for s in res["catena"])
     assert all(s["verso"] == "valle" for s in res["catena"])
     assert res["troncato"]["si"] is True
-    assert _summary(res)[("attua_delega", "valle")] >= 300
+    assert _summary(res)[("attua_delega", "valle")] >= 150
 
 
 def test_caso3_catena_a_due_hop_dal_decreto_legge():
