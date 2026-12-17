@@ -145,11 +145,18 @@ def test_term_index_absent_falls_back(monkeypatch):
 
 
 def test_appalti_pubblici_ordinamento(terms_ready):
-    """P1.1: il Codice 36/2023 deve battere la legge 1909/422 sul tema appalti.
+    """P1.1: il Codice 36/2023 resta in top-2 davanti alla legge 1909/422.
 
     Il titolo corto della 1909 ("... per appalti pubblici") con il boost 3x
     scavalca il Codice 36/2023, che nomina il tema nel testo ma non nel titolo.
+    Con il mart 2026-12-17 (post italia-corpus#195) il primo è la legge di
+    delega 11/2016, seguita dal Codice 36/2023; la 1909/422 resta fuori dalla
+    testa.
     """
-    rows = m.legal_search("appalti pubblici", limit=3)
+    rows = m.legal_search("appalti pubblici", limit=5)
     assert rows, "nessun risultato per appalti pubblici"
-    assert rows[0]["id"] == "urn:nir:stato:decreto.legislativo:2023-03-31;36", rows[:3]
+    ids = [r["id"] for r in rows]
+    codice = "urn:nir:stato:decreto.legislativo:2023-03-31;36"
+    vecchia = "urn:nir:stato:legge:1909-06-25;422"
+    assert codice in ids[:2], rows[:3]
+    assert vecchia not in ids or ids.index(codice) < ids.index(vecchia), rows[:3]

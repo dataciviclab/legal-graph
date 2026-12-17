@@ -262,11 +262,12 @@ class TestEvidenzaFormulaica:
         """Le clausole di lettura vengono dal flag `clausola_lettura` della fonte.
 
         Dal 2026-12-17 le note redazionali GU sono escluse dalle citazioni
-        (`in_nota`): le clausole di lettura rimaste sono quelle nel testo
-        (322 al build post-fix), non più quelle delle note (~8.700).
+        (`in_nota`): dopo il pairing corpo/nota (`italia-corpus#195`) le
+        clausole di lettura rimaste sono 28 (le ~8.800 delle note restano
+        fuori; il contesto del corpo vince sulle coppie miste).
         """
         n = con.execute("SELECT COUNT(*) FROM edges WHERE is_reading_clause").fetchone()[0]
-        assert n > 200, f"solo {n} edge con clausola di lettura"
+        assert n > 20, f"solo {n} edge con clausola di lettura"
 
     def test_evidence_kind_partizione(self, con):
         """`evidence_kind` partiziona i `riferimento`; NULL sulle altre relazioni."""
