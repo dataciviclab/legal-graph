@@ -201,7 +201,9 @@ class TestFunnel:
             # (prima scartate a monte: 200.080 righe risolte soltanto).
             # 2026-11: denominatore = coppie URN del mart (stesso spazio degli
             # edge), non più righe del clean filename-based.
-            ("riferimento", 267_447),
+            # 2026-12-17: IC esclude le citazioni in nota redazionale GU
+            # (`in_nota`) a monte: il denominatore scende a ~177k.
+            ("riferimento", 176_757),
             # Il funnel legge il solo mart URN: dal 2026-11 include anche i
             # `repeal` AKN (prima letti da akn_relations), quindi regex + AKN
             # arrivano dalla stessa sorgente e deduplicati = 69.385.
