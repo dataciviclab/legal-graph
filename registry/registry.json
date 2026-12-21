@@ -2,7 +2,7 @@
   "schema_version": 2,
   "repo": "legal-graph",
   "source_repo": "dataciviclab/legal-graph",
-  "updated_at": "2026-12-17",
+  "updated_at": "2026-12-21",
   "gcs": {
     "clean": "year"
   },
@@ -186,7 +186,7 @@
         "legal_graph__mart_legal_emend_leg"
       ],
       "last_run": {
-        "at": "2026-12-17T16:30:08.399082+00:00",
+        "at": "2026-12-21T14:45:14.525435+00:00",
         "year": 2026,
         "status": "SUCCESS"
       }
@@ -230,7 +230,7 @@
         "legal_index__mart_legal_search_terms"
       ],
       "last_run": {
-        "at": "2026-12-17T16:31:10.958521+00:00",
+        "at": "2026-12-21T14:46:18.530277+00:00",
         "year": 2026,
         "status": "SUCCESS"
       }
@@ -290,7 +290,7 @@
         "legal_texts__mart_legal_massime"
       ],
       "last_run": {
-        "at": "2026-12-17T16:30:57.655279+00:00",
+        "at": "2026-12-21T14:46:05.628458+00:00",
         "year": 2026,
         "status": "SUCCESS"
       }
